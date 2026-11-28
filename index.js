@@ -5,6 +5,7 @@
 import * as C from './core.js';
 import * as D from './data.js';
 import * as U from './ui.js';
+import * as Season from './season.js';
 import './wave.js';
 
 const ID = 'dom';
@@ -94,6 +95,12 @@ globalThis.Dom = {
     addName: (x = {}) => { const it = C.addItem('name', { name: String(x.name || '').trim(), meaning: x.meaning || '' }, { src: 'zr' }); C.touch(); try { U.renderSoon(); } catch { /* */ } return it.id; },
     vote: (id, who, v) => { C.vote(id, who, v); try { U.renderSoon(); } catch { /* */ } },
     setImg: (id, img) => { C.setItem(id, { img }); try { U.renderSoon(); } catch { /* */ } },
+    // 0.6 — для карты Life: дом эпохи как место, его комнаты, вещи и картинки (одна картинка на комнату — здесь)
+    home: () => C.homeInfo(),
+    roomOf: (loc) => C.roomOfLoc(loc)?.id || '',
+    items: (room) => C.placedIn(room).map(x => ({ id: x.id, name: x.name, kind: x.kind, kindName: D.kindOf(x.kind).one || D.kindOf(x.kind).name || '', img: x.img || '', spot: x.spot ? D.spotName(x.spot) : '', who: x.who || '' })),
+    roomImg: (room) => { try { return Season.roomPic(room).img || C.roomImg(room); } catch { return C.roomImg(room); } },
+    setRoomImg: async (room, img) => { if (!D.roomById(room) || !img) return false; await C.setRoomImg(room, img); try { U.renderSoon(); } catch { /* */ } return true; },
 };
 
 jQuery(async () => {

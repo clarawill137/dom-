@@ -12,7 +12,7 @@ export function setApi(a) { A = a; }
 
 const ctx = () => SillyTavern.getContext();
 export const MODULE = 'dom';
-export const VERSION = '0.5.2';
+export const VERSION = '0.6.0';
 
 // ───────────── мелочи ─────────────
 
@@ -130,6 +130,50 @@ export function homeLine() {
 }
 /** Чей это дом — для картинок комнат. */
 export const whoseHome = () => D.site()?.whose || D.home().whose || 'in the home of Hedy and Bucky';
+
+// ───────────── 0.6: дом для карты Life ─────────────
+// Дом отвечает за то, что внутри дома, Life — за мир вокруг. Life берёт отсюда дом эпохи (как он зовётся на карте),
+// этажи и комнаты (они становятся местами Life), вещи и картинки комнат; Дом берёт у Life, кто где стоит (Мизансцена).
+
+const partsOf = (loc) => String(loc || '').split(/\s*[·・›>]\s*/).map(x => x.trim()).filter(Boolean);
+/** Дом этой эпохи для Life: где живут сейчас, как зовётся на карте, этажи сверху вниз и комнаты (без табличек фасада). */
+export function homeInfo() {
+    const h = D.home();
+    const st = D.site();
+    const floors = D.floors().map(f => ({ id: f.id, n: f.n || '', name: f.name, short: f.short || '', ico: f.ico || '', rooms: (f.rooms || []).filter(id => D.roomById(id)) })).filter(f => f.rooms.length);
+    const rooms = D.roomsHere().map(r => ({ id: r.id, name: r.name, ico: r.ico || '', re: r.re || null, link: r.link || '', self: !!r.self, floor: D.floorOf(r.id)?.id || '' }));
+    return { id: h.id, name: h.name, place: st?.place || h.place || h.name, sub: h.sub || '', re: h.re || null, site: st ? { id: st.id, name: st.name } : null, floors, rooms };
+}
+/** Комната этого дома по месту Horae («Квартира · Кухня», «Кухня»): по последней части, потом по всей строке. */
+export function roomOfLoc(loc) {
+    const ps = partsOf(loc);
+    if (!ps.length) return null;
+    const leaf = ps[ps.length - 1];
+    const rs = D.roomsHere();
+    return rs.find(r => r.re?.test(leaf)) || (ps.length > 1 ? rs.find(r => r.re?.test(ps.slice(1).join(' '))) : null) || null;
+}
+/** Место Horae — про этот дом? Если Life знает дом эпохи — спросить его; иначе — по приметам дома. */
+export function inHomeLoc(loc) {
+    try { if (typeof A?.map?.inHome === 'function') return !!A.map.inHome(loc); } catch { /* */ }
+    return !!D.home().re?.test(String(loc || ''));
+}
+/** Вещи из истории (Horae), которые лежат в этой комнате: { name, icon, loc, desc }. */
+export function storyItemsIn(room) {
+    let items = {};
+    try { items = A?.worldState?.()?.items || {}; } catch { /* */ }
+    const out = [];
+    for (const [name, it] of Object.entries(items)) {
+        const loc = String(it?.location || '');
+        if (!loc || it?.holder || !inHomeLoc(loc)) continue;
+        if (roomOfLoc(loc)?.id !== room.id) continue;
+        out.push({ name, icon: str(it?.icon), loc, desc: cut(str(it?.description), 120) });
+    }
+    return out.slice(0, 24);
+}
+/** Мизансцена Life: где человек в сцене — { at: «у окна», pose: stand|sit|lie|… } или null. */
+export function stageOf(name) {
+    try { const x = A?.stagePos?.(name); return x && x.at ? x : null; } catch { return null; }
+}
 
 export function eraLine() {
     const k = clock();

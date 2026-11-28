@@ -190,7 +190,8 @@ function homeHtml() {
         <div class="dm-sec"><span>${esc(h.name)}</span><em>${D.roomsHere().some(r => !C.roomImg(r.id)) ? `<button class="dm-mini" data-dm="drawHouse">${busy('house') ? spin : `${ic('brush')} нарисовать ${h.id === '2024' ? 'весь дом' : 'всё'}`}</button>` : esc(h.sub)}</em></div>
         ${sites}
         <div class="dm-house h-${esc(st?.id === 'ship' ? 'ship' : h.style || 'brick')}"><i class="dm-roof"></i>${floors}</div>
-        <div class="dm-hint">${esc(h.hint || '')}</div>`;
+        <div class="dm-hint">${esc(h.hint || '')}</div>
+        ${C.A?.map?.open ? `<div class="dm-actions">${btn('lifeMap', `${ic('pin')} На карте Life`, '', 'ghost')}</div>` : ''}`;
 }
 
 // ───────────── комната ─────────────
@@ -214,7 +215,7 @@ function roomHtml(r) {
     let view = pic;
     if (mode === 'doll') { try { view = Doll.sceneHtml(r) + Doll.barHtml(r); } catch (err) { console.error('[Дом] домик', err); view = `<div class="dm-empty">Домик упал: ${esc(err?.message || err)}</div>${pic}`; } }
     if (r.link) {
-        return `${tabs}${view}<div class="dm-card bridge"><p>${esc(r.linkTxt || '')}</p>${btn('link', `${ic(r.ico)} Открыть: ${esc(linkName(r))}`, attr({ v: r.link }), 'primary wide')}</div>`;
+        return `${tabs}${view}<div class="dm-card bridge"><p>${esc(r.linkTxt || '')}</p>${btn('link', `${ic(r.ico)} Открыть: ${esc(linkName(r))}`, attr({ v: r.link }), 'primary wide')}</div>${storyHtml(r)}`;
     }
     const shelves = (r.shelves || []).filter(k2 => k2 !== 'hc');
     const bridges = (r.bridges || []).map(b => `<div class="dm-card bridge"><p>${esc(b.txt || '')}</p>${btn('link', `${ic('flask')} ${esc(b.name)}`, attr({ v: b.to }), 'wide')}</div>`).join('');
@@ -225,7 +226,19 @@ function roomHtml(r) {
         ${sec('Что тут стоит', placed.length ? String(placed.length) : 'пусто')}
         ${placed.length ? `<div class="dm-things">${placed.map(thing).join('')}</div>` : '<div class="dm-hint">Купи, придумай или перенеси сюда вещь — появится тут. С картинками вещей комнату можно перерисовать «С вещами».</div>'}
         <div class="dm-actions">${btn('placeHere', `${ic('plus')} Поставить сюда`, attr({ v: r.id }), '')}${btn('shop', `${ic('bag')} Купить`, '', 'ghost')}</div>
-        ${shelves.length ? `${sec('Полки')}<div class="dm-shelves">${shelves.map(shelfCard).join('')}</div>` : ''}`;
+        ${shelves.length ? `${sec('Полки')}<div class="dm-shelves">${shelves.map(shelfCard).join('')}</div>` : ''}
+        ${storyHtml(r)}`;
+}
+/** 0.6: вещи из истории (Horae), которые лежат в этой комнате, и путь на карту Life. */
+function storyHtml(r) {
+    let list = [];
+    try { list = C.storyItemsIn(r); } catch (e) { console.warn('[Дом] вещи из истории', e); }
+    const map = C.A?.map?.open ? `<div class="dm-actions">${btn('lifeMap', `${ic('pin')} На карте Life`, attr({ v: r.id }), 'ghost')}</div>` : '';
+    if (!list.length) return map;
+    return `${sec('Из истории', `${list.length} · по Хроникам`)}
+        <div class="dm-list">${list.map(x => `<div class="dm-row story"><span class="dm-row-ph empty">${x.icon ? esc(x.icon) : ic('box')}</span><div class="dm-row-t"><b>${esc(x.name)}</b><small>${esc([x.desc, x.loc].filter(Boolean).join(' · '))}</small></div></div>`).join('')}</div>
+        <div class="dm-hint sm">Это вещи, которые по Хроникам лежат здесь, — модель их и так знает. Свои вещи дома — выше, в «Что тут стоит».</div>
+        ${map}`;
 }
 function thing(it) {
     const K = D.kindOf(it.kind);
@@ -606,6 +619,8 @@ const HANDLERS = {
     roomGo: (el) => { const r = D.roomById(el.dataset.v); if (!r) return; ui.modal = null; paintModal(); go('room', r.id); },
     angar: (el) => openLink(`angar:${el.dataset.v}`),
     link: (el) => openLink(el.dataset.v),
+    // 0.6: на карту Life — комнату («Осмотреть» в Life) или весь дом (его разрез на карте)
+    lifeMap: (el) => { const room = el.dataset.v || ''; if (!C.A?.map?.open) { C.toast('info', 'Нужен Life 0.86 или новее — там карта и комнаты Дома'); return; } close(); setTimeout(() => { try { C.A.map.open(room); } catch (e) { console.warn('[Дом] карта Life', e); } }, 220); },
     site: (el) => { C.setSite(el.dataset.v); render(); C.toast('success', el.dataset.v ? `Живут: ${D.site()?.name}` : 'Где живут — по дате истории'); },
     drawRoom: (el) => { const r = D.roomById(el.dataset.v); withBusy(`room:${r.id}`, async () => { await C.drawRoom(r); C.toast('success', `${r.name} — готово`); }); },
     drawHouse: () => withBusy('house', async () => {

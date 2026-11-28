@@ -5,7 +5,8 @@
 //
 // Комната: id, name, ico, re (место Horae и записи лорбуков), shelves (полки уюта), en (картинка), board (что вместо
 // холодильника: хэды и записки), link (комната — мостик в Ангар или Арт), bridges (мостики-кнопки в обычной комнате),
-// door (косяк со стеной роста), deco (не комната — табличка на фасаде).
+// door (косяк со стеной роста), deco (не комната — табличка на фасаде), self (комната и есть весь дом — однушка).
+// place у дома и у места (2017, 2018) — как этот дом называется на карте Life (0.6: комнаты Дома — места Life).
 
 // ───────────── 2024 — дом над лавкой Марко (как было) ─────────────
 
@@ -75,7 +76,7 @@ export const HOMES = {
         chores: { title: 'Дела Баки по дому', who: 'Баки', place: 'по дому' },
     },
     '1943': {
-        id: '1943', name: 'Палатка капитана', sub: 'лагерь коммандос и маки в лесах Юры', style: 'tent',
+        id: '1943', name: 'Палатка капитана', place: 'Лагерь в лесах Юры', sub: 'лагерь коммандос и маки в лесах Юры', style: 'tent',
         whose: 'inside the field wall tent of Captain Theodora "Teo" Erskine (Strategic Scientific Reserve) in a hidden Allied camp in the Jura forests, occupied France, winter 1943',
         line: 'палатка капитана Тео Эрскин (С.Н.Р.) в тайном лагере коммандос и маки в лесах Юры: оккупированная Франция, зима 1943-го; рядом палатки Ревущих коммандос, полевой госпиталь, мастерская Старка; Фриц-Секач',
         re: /палатк|лагер|маки|юр[аеуы]\b|юрск|костр|шинел|полог|тент/i,
@@ -128,7 +129,7 @@ export const HOMES = {
             { id: 'hk1', n: '1–3', name: 'Подъезд', short: 'подъезд', deco: ['сырость, кошки, пиво', '«Last Stop Café» за углом'] },
         ],
         rooms: [
-            { id: 'hk_room', name: 'Квартира', ico: 'home', re: /квартир|комнат|адск|hell|стен[аеуы]|гипсокартон/i, shelves: ['hc', 'note', 'song', 'joy'], board: 'fridge',
+            { id: 'hk_room', name: 'Квартира', self: true, ico: 'home', re: /квартир|комнат|адск|hell|стен[аеуы]|гипсокартон/i, shelves: ['hc', 'note', 'song', 'joy'], board: 'fridge',
                 en: "a shabby one-room walk-up apartment in Hell's Kitchen: peeling grey paint and mold on bare concrete, one thin drywall wall to the neighbour, a mattress, a cheap table covered in tech parts and a laptop, empty bottles, a hot plate, a small old fridge, a red rubber ball, one grimy window" },
         ],
         books: ['2013 · Марика — lore', '2013 · Ray McCall — lore', '2013 · Гидра — кампания'],
@@ -191,8 +192,8 @@ export const HOMES = {
         line: 'в бегах после «Противостояния»: старый трейлер на поляне в лесах Вайоминга (окна заклеены фольгой, печка, раскладушка, стол под расчётами), рядом сарай под брезентом, где она строит корабль «Скиталец»; с весны 2017-го она живёт на «Скитальце»',
         re: /трейлер|сарай|поляна|вайоминг|лес[ау]?\b|скиталец|скитальц|корабл|кают|камбуз|мостик|трюм/i,
         sites: [
-            { id: 'trailer', name: 'Трейлер', ico: 'home', whose: 'inside an old camping trailer hidden in a forest clearing in Wyoming, winter 2016–17' },
-            { id: 'ship', name: '«Скиталец»', ico: 'star', whose: 'aboard the «Скиталец», the small starship Hedy built herself' },
+            { id: 'trailer', name: 'Трейлер', place: 'Поляна в Вайоминге', ico: 'home', whose: 'inside an old camping trailer hidden in a forest clearing in Wyoming, winter 2016–17' },
+            { id: 'ship', name: '«Скиталец»', place: '«Скиталец»', ico: 'star', whose: 'aboard the «Скиталец», the small starship Hedy built herself' },
         ],
         siteAuto: (day) => (day && day < '2017-03-15' ? 'trailer' : 'ship'),
         floors: [
@@ -233,8 +234,8 @@ export const HOMES = {
         line: 'годы Скачка: Хеди живёт с Наташей в съёмной квартире (Локи — гость на их кухне; Стив приносит кофе), а в космос улетает на «Скитальце»',
         re: /квартир|кухн|гостин|комнат|наташ|скиталец|скитальц|корабл|кают|камбуз|мостик|трюм/i,
         sites: [
-            { id: 'flat', name: 'Квартира', ico: 'home', whose: 'in the rented apartment Hedy shares with Natasha Romanoff, 2018' },
-            { id: 'ship', name: '«Скиталец»', ico: 'star', whose: 'aboard the «Скиталец», the small starship Hedy built herself' },
+            { id: 'flat', name: 'Квартира', place: 'Квартира с Наташей', ico: 'home', whose: 'in the rented apartment Hedy shares with Natasha Romanoff, 2018' },
+            { id: 'ship', name: '«Скиталец»', place: '«Скиталец»', ico: 'star', whose: 'aboard the «Скиталец», the small starship Hedy built herself' },
         ],
         siteAuto: () => 'flat',
         floors: [

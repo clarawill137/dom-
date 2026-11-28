@@ -418,6 +418,82 @@ function peopleHere(room) {
     return out.slice(0, 5);
 }
 const PP = [[6.4, 6.6], [4.8, 7.8], [7.8, 4.8], [5.4, 5.4], [3.8, 6.6]];
+
+// 0.6: Мизансцена Life — «у окна», «на диване», «за столом» → к той мебели в домике; сидит и лежит — на ней.
+const AT_FURN = [
+    [/кроватк|колыбел/, ['crib']],
+    [/раскладушк|койк/, ['cot', 'bed']],
+    [/кроват|постел|в постели|под одеял/, ['bed', 'cot']],
+    [/диван|софа/, ['sofa']],
+    [/качалк/, ['rocking', 'armchair']],
+    [/кресл/, ['armchair', 'rocking']],
+    [/стул/, ['chair', 'table']],
+    [/журнальн/, ['ctable', 'sofa']],
+    [/рабоч\S* стол|письменн|за компьют|ноутбук/, ['desk', 'workbench', 'table']],
+    [/стол|столик/, ['table', 'ctable', 'desk', 'workbench', 'shopcounter']],
+    [/плит|у плиты|готовит|сковород|кастрюл/, ['stove']],
+    [/мойк|раковин|посуд/, ['sink', 'counter']],
+    [/холодильн/, ['fridge']],
+    [/столешниц|тумб[аеуы] кух|кухонн/, ['counter', 'sink']],
+    [/окн|подоконн/, ['window']],
+    [/двер|порог|в дверях|на пороге|прихож|у входа/, ['door']],
+    [/зеркал/, ['mirror']],
+    [/стеллаж|книжн|у полк/, ['bookcase', 'wshelf']],
+    [/шкаф|гардероб/, ['wardrobe']],
+    [/комод/, ['dresser']],
+    [/тумбочк/, ['nightstand', 'nightlamp']],
+    [/торшер|лампы/, ['lamp', 'nightlamp']],
+    [/проигрыват|пластинк/, ['record', 'radio']],
+    [/радио/, ['radio', 'record']],
+    [/верстак/, ['workbench']],
+    [/голостол|голограм/, ['holo', 'holoscreen']],
+    [/груш/, ['bag']],
+    [/на мате|ковр|ковёр/, ['mat', 'rug']],
+    [/скамь|скамейк/, ['bench']],
+    [/гантел|штанг/, ['rack']],
+    [/шезлонг/, ['deckchair']],
+    [/грядк|теплиц/, ['planter', 'greenhouse']],
+    [/прилавок|касс/, ['shopcounter']],
+    [/ёлк|елк/, ['xtree']],
+    [/лежанк/, ['catbed']],
+    [/машин|авто|за рул/, ['car']],
+    [/мотоцикл|байк/, ['moto']],
+    [/сундук/, ['footlocker']],
+];
+const SEATS = new Set(['sofa', 'armchair', 'rocking', 'chair', 'bed', 'cot', 'bench', 'deckchair', 'car', 'moto']);
+const POSE_RU = { stand: 'стоит', sit: 'сидит', lie: 'лежит', lean: 'прислонясь', kneel: 'на коленях', walk: 'ходит', hold: 'на руках' };
+/** Точка человека по Мизансцене: [x, y, z] у названной мебели (или на ней) или null — тогда как раньше, на свободное место. */
+export function stageSpot(s, at, pose, taken = []) {
+    const t = String(at || '').toLowerCase().replace(/ё/g, 'е');
+    if (!t) return null;
+    const row = AT_FURN.find(([re]) => re.test(t));
+    if (!row) return null;
+    const piece = row[1].map(id => s.furn.find(p => p.t === id)).find(Boolean);
+    if (!piece) return null;
+    const T = K.FURN[piece.t];
+    const busy = (x, y) => taken.some(([u, v]) => Math.hypot(u - x, v - y) < 0.9);
+    const inRoom = (x, y) => x > 0.6 && x < W - 0.6 && y > 0.6 && y < DEP - 0.6;
+    if (T.wall) {
+        const mid = num(piece.u) + num(T.len, 1) / 2;
+        const cands = [0, 0.9, -0.9, 1.8].map(d => (piece.wall === 'L' ? [1.0, mid + d] : [mid + d, 1.0]));
+        const pt = cands.find(([x, y]) => inRoom(x, y) && !busy(x, y)) || cands[0];
+        return [r2(pt[0]), r2(pt[1]), 0];
+    }
+    const a = aabb(boxesOf(piece));
+    const cx = (a.x0 + a.x1) / 2, cy = (a.y0 + a.y1) / 2;
+    const sitOn = SEATS.has(piece.t) && /sit|lie|сид|леж/.test(String(pose || '')) || /^на (диван|кроват|постел|кресл|стул|скам|шезлонг)/.test(t);
+    if (sitOn && T.top != null) {
+        const spread = [[0, 0], [-(a.x1 - a.x0) / 4, 0], [(a.x1 - a.x0) / 4, 0], [0, -(a.y1 - a.y0) / 4], [0, (a.y1 - a.y0) / 4]];
+        const pt = spread.map(([dx, dy]) => [cx + dx, cy + dy]).find(([x, y]) => !busy(x, y));
+        if (pt) return [r2(pt[0]), r2(pt[1]), r2(T.top)];
+    }
+    // рядом — с той стороны, что ближе к середине комнаты
+    const side = [[cx, a.y1 + 0.7], [a.x1 + 0.7, cy], [cx, a.y0 - 0.7], [a.x0 - 0.7, cy]]
+        .filter(([x, y]) => inRoom(x, y))
+        .sort((p, q) => Math.hypot(p[0] - W / 2, p[1] - DEP / 2) - Math.hypot(q[0] - W / 2, q[1] - DEP / 2));
+    const pt = side.find(([x, y]) => !busy(x, y)) || side.map(([x, y]) => [x + 0.8, y]).find(([x, y]) => inRoom(x, y) && !busy(x, y));
+    return pt ? [r2(pt[0]), r2(pt[1]), 0] : null;
+}
 /** Свободные места на полу — чтобы люди не стояли внутри дивана. */
 function freeSpots(s, n) {
     const busy = s.furn.filter(p => !K.FURN[p.t]?.wall && !K.FURN[p.t]?.flat).map(p => aabb(boxesOf(p)));
@@ -515,11 +591,18 @@ export function sceneHtml(room) {
     const rugs = all.filter(d => d.flat).map(d => pieceSvg(d.p, ctx).html).join('');
     const rest = sortDrawables(all.filter(d => !d.flat));
     const spots = freeSpots(s, 5);
+    const taken = [];
     const people = peopleHere(room).map((n, i) => {
-        const [x, y] = spots[i] || PP[i % PP.length];
-        const [sx, sy] = P(x, y, 0);
+        const sg = C.stageOf(n);
+        let pt = null;
+        try { pt = sg ? stageSpot(s, sg.at, sg.pose, taken) : null; } catch (e) { console.warn('[Дом] мизансцена', e); }
+        if (!pt) { const f = spots.find(([x, y]) => !taken.some(([u, v]) => Math.hypot(u - x, v - y) < 0.9)) || spots[i] || PP[i % PP.length]; pt = [f[0], f[1], 0]; }
+        taken.push(pt);
+        const [x, y, z] = pt;
+        const [sx, sy] = P(x, y, z);
         const av = C.avatarUrl(n);
-        return { key: x + y, html: `<div class="dl-pp" style="left:${sx.toFixed(1)}px;top:${sy.toFixed(1)}px">${av ? `<img src="${esc(av)}" alt="">` : `<span>${esc(C.short(n).slice(0, 1))}</span>`}<i></i><b>${esc(C.short(n))}</b></div>` };
+        const how = sg ? [POSE_RU[sg.pose] || '', sg.at].filter(Boolean).join(' ') : '';
+        return { key: x + y + (z ? 0.05 : 0.02), html: `<div class="dl-pp${z ? ' up' : ''}${sg ? ` pose-${esc(sg.pose || 'stand')}` : ''}" style="left:${sx.toFixed(1)}px;top:${sy.toFixed(1)}px"${how ? ` title="${esc(how)}"` : ''}>${av ? `<img src="${esc(av)}" alt="">` : `<span>${esc(C.short(n).slice(0, 1))}</span>`}<i></i><b>${esc(C.short(n))}${how ? `<small>${esc(C.cut(how, 22))}</small>` : ''}</b></div>` };
     });
     const parts = rest.map(d => ({ key: d.key, html: d.k === 'fu' ? pieceSvg(d.p, ctx).html : stickerHtml(d.it, st.sel?.k === 'st' && st.sel.id === d.it.id) }));
     for (const pp of people) { let i = parts.findIndex(q => q.key > pp.key); if (i < 0) i = parts.length; parts.splice(i, 0, pp); }

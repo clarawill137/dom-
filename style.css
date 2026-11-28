@@ -431,3 +431,12 @@
 .dm-magbig img { max-width: 70%; max-height: 220px; filter: drop-shadow(0 6px 10px rgba(0, 0, 0, .4)); }
 /* 0.5.2: «Достать наугад» — под заголовком сам момент */
 .dm-bigcard .dm-bigtxt { margin: 6px 2px 8px; font-size: 15px; line-height: 1.45; color: var(--text); text-align: left; }
+
+/* 0.6: люди по Мизансцене Life — на диване, у окна; подпись «сидит на диване» */
+.dl-pp.up i { height: 8px; }
+.dl-pp b small { display: block; font-size: 8px; font-weight: 400; opacity: .8; }
+.dl-pp.pose-lie img, .dl-pp.pose-lie span { transform: rotate(-70deg); }
+.dm-row.story .dm-row-ph { font-size: 17px; }
+/* фишки людей — поверх мебели, как метки (подпись не прячется за лежанкой); свет и блики — как были, поверх всего */
+.dl-pp { z-index: 2; }
+.dl-light, .dl-glow { z-index: 3; }
