@@ -440,3 +440,13 @@
 /* фишки людей — поверх мебели, как метки (подпись не прячется за лежанкой); свет и блики — как были, поверх всего */
 .dl-pp { z-index: 2; }
 .dl-light, .dl-glow { z-index: 3; }
+
+/* 0.7: тайники — вид из комнаты (вещи и тайники живут в Ангаре) */
+.dm-stashes { display: grid; gap: 8px; }
+.dm-stash { border: 1px dashed rgba(255, 255, 255, .16); border-radius: 14px; padding: 8px; background: rgba(0, 0, 0, .12); }
+.dm-stash-h { display: flex; align-items: center; gap: 6px; margin: 0 2px 6px; }
+.dm-stash-h b { font-size: 13px; }
+.dm-stash-h small { opacity: .65; font-size: 11px; margin-left: auto; }
+.dm-row.stash { width: 100%; text-align: left; }
+.dl-lock { position: absolute; transform: translate(-50%, -110%); z-index: 4; display: flex; align-items: center; gap: 2px; padding: 2px 5px; border-radius: 99px; border: 1px solid rgba(255, 214, 120, .7); background: rgba(30, 20, 10, .78); color: #ffd678; font: 700 9px/1 -apple-system, system-ui, sans-serif; cursor: pointer; }
+.dl-lock .dm-i { width: 11px; height: 11px; }

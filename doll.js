@@ -31,7 +31,7 @@ export function unWallL(sx, sy) { const y = -(sx - OX) / (COS * KK); return [y, 
 
 // ───────────── состояние ─────────────
 
-const st = { sel: null, confirm: '', tex: { target: 'both', ask: '' }, mode: {} };
+const st = { sel: null, confirm: '', tex: { target: 'both', ask: '' }, mode: {}, stash: true };
 let host = null;
 let cur = null;     // что нарисовано сейчас: { id, s, items, surf }
 let needRender = false;
@@ -606,11 +606,12 @@ export function sceneHtml(room) {
     });
     const parts = rest.map(d => ({ key: d.key, html: d.k === 'fu' ? pieceSvg(d.p, ctx).html : stickerHtml(d.it, st.sel?.k === 'st' && st.sel.id === d.it.id) }));
     for (const pp of people) { let i = parts.findIndex(q => q.key > pp.key); if (i < 0) i = parts.length; parts.splice(i, 0, pp); }
+    const locks = st.stash ? stashMarks(room, s, taken) : [];
     const tag = [PH_RU[ph], wx === 'snow' ? 'снег' : wx === 'rain' ? 'дождь' : ''].filter(Boolean).join(' · ');
     return `<div class="dl-wrap" style="height:${SH}px">
         <div class="dl-scene ph-${ph}" style="width:${SW}px;height:${SH}px">
             ${shellSvg()}${planesHtml(s, ph)}${flats}${rugs}${parts.map(q => q.html).join('')}
-            <div class="dl-light" style="background:${LIGHT[ph]}"></div>${glowsHtml(s, ph)}
+            <div class="dl-light" style="background:${LIGHT[ph]}"></div>${glowsHtml(s, ph)}${locks.join('')}
         </div>
         <span class="dl-tag">${esc(tag)}${people.length ? ` · ${people.length} в комнате` : ''}</span>
     </div>`;
@@ -969,6 +970,7 @@ export function describe(id) {
 // ───────────── нижняя панель ─────────────
 
 const DP = {
+    lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
     minus: '<path d="M5 12h14"/>', plus: '<path d="M12 5v14M5 12h14"/>', check: '<path d="m5 12 5 5 9-10"/>', x: '<path d="M6 6l12 12M18 6 6 18"/>',
     flip: '<path d="M12 3v18M8 7 3 12l5 5V7ZM16 7l5 5-5 5V7Z"/>', scissors: '<circle cx="6" cy="7" r="3"/><circle cx="6" cy="17" r="3"/><path d="M8.5 8.5 20 18M8.5 15.5 20 6"/>',
     info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/>', out: '<path d="M14 4h5v16h-5M10 8l-4 4 4 4M6 12h10"/>',
@@ -988,6 +990,25 @@ const dIc = (n) => `<svg class="dm-i" viewBox="0 0 24 24" fill="none" stroke="cu
 const tb = (g, icon, title, extra = '') => `<button class="dl-tb" data-dm="${g}" title="${esc(title)}" aria-label="${esc(title)}" ${extra}>${dIc(icon)}</button>`;
 const btn = (g, label, extra = '', cls = '') => `<button class="dm-btn ${cls}" data-dm="${g}" ${extra}>${label}</button>`;
 const spin = '<span class="dm-spin"></span>';
+
+/** 0.7: тайники Ангара в этой комнате — замочки у той мебели, что в названии («под подушкой дивана» — на диване). */
+export function stashMarks(room, s, taken = []) {
+    let list = [];
+    try { list = globalThis.Angar?.stashesIn?.(room.id) || []; } catch { /* */ }
+    const out = [];
+    const used = [...taken];
+    list.filter(x => x.items?.length).forEach((x, i) => {
+        let pt = null;
+        try { pt = stageSpot(s, x.spot, /подушк|под одеял|на диван|на кроват/.test(String(x.spot).toLowerCase()) ? 'sit' : 'stand', used); } catch { /* */ }
+        if (!pt) { const f = freeSpots(s, 6).find(([a, b]) => !used.some(([u, v]) => Math.hypot(u - a, v - b) < 0.9)) || PP[(i + 3) % PP.length]; pt = [f[0], f[1], 0]; }
+        used.push(pt);
+        const [sx, sy] = P(pt[0], pt[1], pt[2]);
+        const who = [...new Set(x.items.map(it => C.short(it.owner)).filter(Boolean))].join(', ');
+        out.push(`<button class="dl-lock" data-dm="stashSheet" data-v="${esc(room.id)}" style="left:${sx.toFixed(1)}px;top:${sy.toFixed(1)}px" title="${esc(`${x.spot}: ${x.items.map(it => it.name).join(', ')}${who ? ` — ${who}` : ''}`)}" aria-label="Тайник: ${esc(x.spot)}">${dIc('lock')}<b>${x.items.length}</b></button>`);
+    });
+    return out;
+}
+export const stashOn = () => st.stash;
 
 export function barHtml(room) {
     const sel = st.sel;
@@ -1016,7 +1037,7 @@ export function barHtml(room) {
     }
     return `<div class="dl-bar"><div class="dl-tools room">
             ${btn('dlWallSheet', `${dIc('brick')} Обои`, '', 'sm')}${btn('dlFloorSheet', `${dIc('floor')} Пол`, '', 'sm')}${btn('dlFurnSheet', `${dIc('sofa')} Мебель`, '', 'sm')}${btn('placeHere', `${dIc('bear')} Вещь`, `data-v="${room.id}"`, 'sm')}
-            ${btn('dlBeauty', busy(`room:${room.id}`) ? spin : `${dIc('wand')} Картинкой`, `data-v="${room.id}"`, 'sm')}${btn('dlReset', `${dIc('reset')}`, 'title="Сбросить комнату" aria-label="Сбросить комнату"', 'sm ghost')}
+            ${btn('dlBeauty', busy(`room:${room.id}`) ? spin : `${dIc('wand')} Картинкой`, `data-v="${room.id}"`, 'sm')}${globalThis.Angar?.stashesIn ? btn('dlStash', `${dIc('lock')}`, `title="${st.stash ? 'Спрятать замочки тайников' : 'Показать тайники'}" aria-label="Тайники"`, `sm${st.stash ? '' : ' ghost'}`) : ''}${btn('dlReset', `${dIc('reset')}`, 'title="Сбросить комнату" aria-label="Сбросить комнату"', 'sm ghost')}
         </div><small class="dl-help">Тащи пальцем мебель и вещи — на пол, стены, полки, стол, подоконник. Тап — выбрать, ещё тап по вещи — её карточка.</small></div>`;
 }
 
@@ -1068,6 +1089,7 @@ export function handlers(H) {
     const redraw = () => { C.touch(); H.render(); };
     return {
         dlMode: (el) => { st.mode[el.dataset.room] = el.dataset.v; st.sel = null; H.render(); },
+        dlStash: () => { st.stash = !st.stash; H.render(); },
         dlSel: () => { st.sel = null; H.render(); },
         dlBig: () => { const it = selIt(); if (it?.doll) { it.doll.s = r2(clamp(num(it.doll.s, 1) * 1.2, 0.3, 3.5)); redraw(); } },
         dlSmall: () => { const it = selIt(); if (it?.doll) { it.doll.s = r2(clamp(num(it.doll.s, 1) / 1.2, 0.3, 3.5)); redraw(); } },

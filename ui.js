@@ -22,6 +22,13 @@ const ui = {
 // ───────────── значки ─────────────
 
 const P = {
+    lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
+    pistol: '<path d="M3 8h15l2-2h1v4h-4l-1.5 2H11l-1.2 6H6l1.1-6H3Z"/><path d="M11 12v2"/>',
+    rifle: '<path d="M2 11h12l2-2h6v3h-4l-2 2h-3l-1 4H9l1-4H2Z"/><path d="M5 11V9"/>',
+    knife: '<path d="M3 20 13 10l2 2L5 22Z"/><path d="m13 10 6-7 2 2-6 7"/>',
+    chip: '<rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/>',
+    zap: '<path d="M13 2 4 14h7l-1 8 9-12h-7Z"/>',
+    bomb: '<circle cx="11" cy="14" r="7"/><path d="m15 8 3-3M18 5l2 1M19 3l1-1"/>',
     x: '<path d="M6 6l12 12M18 6 6 18"/>', cube: '<path d="M12 3 4 7.5v9L12 21l8-4.5v-9Z"/><path d="M4 7.5 12 12l8-4.5M12 12v9"/>', image: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 16 5-5 4 4 3-3 6 6"/>', plus: '<path d="M12 5v14M5 12h14"/>', minus: '<path d="M5 12h14"/>', check: '<path d="m5 12 5 5 9-10"/>',
     back: '<path d="M15 5 8 12l7 7"/>', heart: '<path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10Z"/>',
     brush: '<path d="M14 4l6 6-8 8H6v-6Z"/><path d="M4 20c1-3 2-4 4-4"/>', upload: '<path d="M12 15V4M7 9l5-5 5 5M4 20h16"/>',
@@ -181,6 +188,7 @@ function homeHtml() {
             <button data-dm="sugg" class="${sg ? 'hot' : ''}">${ic('bell')}<span>Из постов${sg ? ` · ${sg}` : ''}</span></button>
             <button data-dm="film">${ic('frame')}<span>Плёнка${Cz.roll().length ? ` · ${Cz.roll().length}` : ''}</span></button>
             <button data-dm="chores">${ic('wand')}<span>Дела${Chores.open().length ? ` · ${Chores.open().length}` : ''}</span></button>
+            ${ang() ? (() => { const n = D.roomsHere().reduce((a, r) => a + stashesOf(r.id).reduce((b, x) => b + x.items.length, 0), 0); return `<button data-dm="stashSheet" data-v="">${ic('lock')}<span>Тайники${n ? ` · ${n}` : ''}</span></button>`; })() : ''}
             ${Board.boardRoom() ? `<button data-dm="mags">${ic('pin')}<span>${esc(Board.styleOf().title.split(' ')[0])}${Board.on(Board.boardRoom().id).length ? ` · ${Board.on(Board.boardRoom().id).length}` : ''}</span></button>` : ''}
             ${Growth.can() ? `<button data-dm="growth">${ic('ruler')}<span>Рост</span></button>` : ''}
         </div>
@@ -215,7 +223,7 @@ function roomHtml(r) {
     let view = pic;
     if (mode === 'doll') { try { view = Doll.sceneHtml(r) + Doll.barHtml(r); } catch (err) { console.error('[Дом] домик', err); view = `<div class="dm-empty">Домик упал: ${esc(err?.message || err)}</div>${pic}`; } }
     if (r.link) {
-        return `${tabs}${view}<div class="dm-card bridge"><p>${esc(r.linkTxt || '')}</p>${btn('link', `${ic(r.ico)} Открыть: ${esc(linkName(r))}`, attr({ v: r.link }), 'primary wide')}</div>${storyHtml(r)}`;
+        return `${tabs}${view}<div class="dm-card bridge"><p>${esc(r.linkTxt || '')}</p>${btn('link', `${ic(r.ico)} Открыть: ${esc(linkName(r))}`, attr({ v: r.link }), 'primary wide')}</div>${stashHtml(r)}${storyHtml(r)}`;
     }
     const shelves = (r.shelves || []).filter(k2 => k2 !== 'hc');
     const bridges = (r.bridges || []).map(b => `<div class="dm-card bridge"><p>${esc(b.txt || '')}</p>${btn('link', `${ic('flask')} ${esc(b.name)}`, attr({ v: b.to }), 'wide')}</div>`).join('');
@@ -226,13 +234,46 @@ function roomHtml(r) {
         ${sec('Что тут стоит', placed.length ? String(placed.length) : 'пусто')}
         ${placed.length ? `<div class="dm-things">${placed.map(thing).join('')}</div>` : '<div class="dm-hint">Купи, придумай или перенеси сюда вещь — появится тут. С картинками вещей комнату можно перерисовать «С вещами».</div>'}
         <div class="dm-actions">${btn('placeHere', `${ic('plus')} Поставить сюда`, attr({ v: r.id }), '')}${btn('shop', `${ic('bag')} Купить`, '', 'ghost')}</div>
+        ${stashHtml(r)}
         ${shelves.length ? `${sec('Полки')}<div class="dm-shelves">${shelves.map(shelfCard).join('')}</div>` : ''}
         ${storyHtml(r)}`;
+}
+// ───────────── 0.7: тайники (вещи — из Оружейной Ангара) ─────────────
+const KIND_IC = { pistol: 'pistol', revolver: 'pistol', smg: 'rifle', rifle: 'rifle', sniper: 'rifle', shotgun: 'rifle', heavy: 'rifle', knife: 'knife', melee: 'knife', throw: 'bomb', explosive: 'bomb', nonlethal: 'zap', gadget: 'chip' };
+const ang = () => (globalThis.Angar?.stashesIn ? globalThis.Angar : null);
+function stashesOf(roomId) { try { return ang()?.stashesIn(roomId) || []; } catch (e) { console.warn('[Дом] тайники', e); return []; } }
+const stashRow = (it) => `<button class="dm-row stash" data-dm="angItem" data-v="${esc(it.id)}"><span class="dm-row-ph${it.img ? '' : ' empty'}"${it.img ? ` style="background-image:url('${esc(it.img)}')"` : ''}>${it.img ? '' : ic(KIND_IC[it.kind] || 'box')}</span><span class="dm-row-t"><b>${esc(it.name)}</b><small>${esc([it.homemade ? 'самоделка' : it.kindName, C.short(it.owner)].filter(Boolean).join(' · '))}</small></span></button>`;
+function stashBoxes(list) {
+    return `<div class="dm-stashes">${list.map(x => `<div class="dm-stash"><div class="dm-stash-h">${ic('lock')}<b>${esc(x.spot)}</b>${x.note ? `<small>${esc(x.note)}</small>` : ''}</div>
+        ${x.items.length ? x.items.map(stashRow).join('') : '<div class="dm-hint sm">пусто</div>'}</div>`).join('')}</div>`;
+}
+/** В комнате: тайники и что в них — у кого что припрятано. Вещи и тайники живут в Ангаре, здесь — вид из комнаты. */
+function stashHtml(r) {
+    if (!ang()) return '';
+    const list = stashesOf(r.id);
+    const n = list.reduce((a, x) => a + x.items.length, 0);
+    return `${sec('Тайники', list.length ? `${n} ${n === 1 ? 'вещь' : n > 1 && n < 5 ? 'вещи' : 'вещей'} · Ангар` : 'Ангар')}
+        ${list.length ? stashBoxes(list) : '<div class="dm-hint">Тайников тут нет. Квартирмейстер Ангара разложит, у кого что где припрятано, — или заведи свой.</div>'}
+        <div class="dm-actions">${btn('stashNew', `${ic('plus')} Тайник здесь`, attr({ v: r.id }), 'sm')}${btn('stashFill', `${ic('sparkles')} Рассовать`, '', 'sm ghost')}</div>`;
+}
+/** Лист: тайники комнаты (тап по замочку в домике) или всего дома (кнопка на фасаде). */
+function stashSheet() {
+    const room = ui.modal.room ? D.roomById(ui.modal.room) : null;
+    const rooms = room ? [room] : D.roomsHere();
+    const parts = rooms.map(r => { const list = stashesOf(r.id); return list.length ? `${room ? '' : sec(r.name, String(list.reduce((a, x) => a + x.items.length, 0)))}${stashBoxes(list)}` : ''; }).join('');
+    const who = C.pair();
+    return `<div class="dm-sheet">${sheetHead(`${ic('lock')} ${room ? `Тайники · ${esc(room.name)}` : 'Тайники дома'}`)}
+        ${parts || '<div class="dm-empty">Пока ничего не припрятано.</div>'}
+        <div class="dm-hint">Вещи и тайники — в Ангаре (Оружейная → Тайники): там патроны, состояние и кто взял. Квартирмейстер разложит по комнатам: у Баки — стволы и ножи, у Хеди — ещё и безумные самоделки.</div>
+        <div class="dm-actions">${who.map(n => btn('stashKit', `${ic('sparkles')} ${esc(C.short(n))}`, attr({ v: n }), 'sm')).join('')}${room ? btn('stashNew', `${ic('plus')} Тайник здесь`, attr({ v: room.id }), 'sm ghost') : ''}</div>
+    </div>`;
 }
 /** 0.6: вещи из истории (Horae), которые лежат в этой комнате, и путь на карту Life. */
 function storyHtml(r) {
     let list = [];
     try { list = C.storyItemsIn(r); } catch (e) { console.warn('[Дом] вещи из истории', e); }
+    const inStash = new Set(stashesOf(r.id).flatMap(x => x.items.map(it => C.norm(it.name))));
+    if (inStash.size) list = list.filter(x => !inStash.has(C.norm(x.name)));
     const map = C.A?.map?.open ? `<div class="dm-actions">${btn('lifeMap', `${ic('pin')} На карте Life`, attr({ v: r.id }), 'ghost')}</div>` : '';
     if (!list.length) return map;
     return `${sec('Из истории', `${list.length} · по Хроникам`)}
@@ -294,7 +335,7 @@ function paintModal() {
     const top = box.querySelector('.dm-sheet')?.scrollTop || 0;
     let html = '';
     try { html = { gen: genSheet, hc: hcSheet, zoom: zoomSheet, shelf: shelfSheet, item: itemSheet, shop: shopSheet, inv: invSheet, sugg: suggSheet, place: placeSheet, form: formSheet, pick: pickSheet, dlWall: () => Doll.wallSheet(sheetHead), dlFloor: () => Doll.floorSheet(sheetHead), dlFurn: () => Doll.furnSheet(sheetHead), roll: () => Cz.rollSheet({ head: sheetHead, btn, busy, spin, ic, ui }),
-        post: () => Post.sheet(H7()), chores: () => Chores.sheet(H7()), growth: () => Growth.sheet(H7()), growMark: () => Growth.markSheet(H7(), ui.modal.id), mag: () => Board.sheet(H7(), ui.modal.id), mags: magsSheet }[ui.modal.kind]?.() || ''; } catch (err) { console.error('[Дом] лист', err); html = `<div class="dm-sheet">${sheetHead('Ой')}<div class="dm-empty">${esc(err?.message || err)}</div></div>`; }
+        post: () => Post.sheet(H7()), chores: () => Chores.sheet(H7()), growth: () => Growth.sheet(H7()), growMark: () => Growth.markSheet(H7(), ui.modal.id), mag: () => Board.sheet(H7(), ui.modal.id), mags: magsSheet, stash: stashSheet }[ui.modal.kind]?.() || ''; } catch (err) { console.error('[Дом] лист', err); html = `<div class="dm-sheet">${sheetHead('Ой')}<div class="dm-empty">${esc(err?.message || err)}</div></div>`; }
     box.innerHTML = html;
     box.classList.add('on');
     const s = box.querySelector('.dm-sheet'); if (s) s.scrollTop = top;
@@ -619,6 +660,12 @@ const HANDLERS = {
     roomGo: (el) => { const r = D.roomById(el.dataset.v); if (!r) return; ui.modal = null; paintModal(); go('room', r.id); },
     angar: (el) => openLink(`angar:${el.dataset.v}`),
     link: (el) => openLink(el.dataset.v),
+    // 0.7: тайники — вещи из Оружейной Ангара
+    stashSheet: (el) => modal('stash', { room: el.dataset.v || '' }),
+    stashNew: (el) => { const room = el.dataset.v; const r = D.roomById(room); if (!r || !ang()?.addStash) return; form(`Тайник · ${r.name}`, [{ k: 'name', label: 'Где именно', ph: 'под подушкой дивана / в морозилке / за решёткой вентиляции' }, { k: 'note', label: 'Кто знает', ph: 'только Баки' }], (v) => { if (!v.name.trim()) return false; ang().addStash(room, v.name.trim(), { note: v.note.trim() }); C.toast('success', 'Тайник заведён — положи туда вещь в Ангаре (Оружейная → Тайники)'); return true; }, 'Завести'); },
+    stashFill: () => modal('stash', { room: '' }),
+    stashKit: (el) => { const who = el.dataset.v; if (!globalThis.Angar?.openKit) { C.toast('info', 'Нужен Ангар 0.5 или новее — там квартирмейстер раскладывает по тайникам'); return; } close(); setTimeout(() => { try { globalThis.Angar.openKit(who, 'home'); } catch (e) { console.warn('[Дом] квартирмейстер', e); } }, 220); },
+    angItem: (el) => { const id = el.dataset.v; if (!globalThis.Angar?.open) return; close(); setTimeout(() => { try { globalThis.Angar.open('arm', id); } catch (e) { console.warn('[Дом] Ангар', e); } }, 220); },
     // 0.6: на карту Life — комнату («Осмотреть» в Life) или весь дом (его разрез на карте)
     lifeMap: (el) => { const room = el.dataset.v || ''; if (!C.A?.map?.open) { C.toast('info', 'Нужен Life 0.86 или новее — там карта и комнаты Дома'); return; } close(); setTimeout(() => { try { C.A.map.open(room); } catch (e) { console.warn('[Дом] карта Life', e); } }, 220); },
     site: (el) => { C.setSite(el.dataset.v); render(); C.toast('success', el.dataset.v ? `Живут: ${D.site()?.name}` : 'Где живут — по дате истории'); },
