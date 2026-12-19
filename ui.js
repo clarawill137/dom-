@@ -14,7 +14,7 @@ import * as Season from './season.js';
 const esc = C.esc;
 const ui = {
     view: 'home', room: '', modal: null, busy: new Set(),
-    gen: { who: null, vibe: 'dice', ask: '', rolling: false, flash: [], rolls: [], batch: '' },
+    gen: { who: null, vibe: 'dice', ask: '', rolling: false, flash: [], rolls: [], batch: '', mode: 'cozy', when: '', more: null, eras: null, models: false },
     shop: { cat: 'decor', ask: '' }, inv: { f: 'all' }, shelf: { ask: '' }, roll: { f: 'all', sel: '', ask: '' },
     post: { ask: '' }, chore: { who: '', help: '', ask: '' }, grow: { kid: '', cm: '', by: '', note: '' },
 };
@@ -526,36 +526,59 @@ function openGen() {
     const last = C.lastBatch();
     if (!g.batch && last) g.batch = last.id;
     modal('gen');
+    if (!g.eras) C.erasList().then(l => { g.eras = l; paintModal(); }).catch(() => { g.eras = []; });
 }
 function genSheet() {
     const g = ui.gen;
-    const people = C.cast();
+    // 0.8: про кого угодно — люди чата + выбранные из Реестра (Наташа из чата 2024-го)
+    const people = [...C.cast()];
+    for (const n of g.who || []) if (!people.some(x => C.same(x, n))) people.push(n);
     const batch = C.M().gen.find(b => b.id === g.batch) || null;
     const going = busy('gen');
     const dice = g.rolling ? g.flash : (batch?.rolls?.length ? batch.rolls : g.rolls);
     const showDice = g.vibe === 'dice' && (g.rolling || dice?.length);
     const card = (c) => {
         const k = `draw:${c.id}`;
-        const v = D.vibeById(c.vibe);
+        const K2 = D.kind2ById(c.kind);
+        const v = K2 ? { ico: K2.ico, name: `${K2.name}${c.ever ? ' · вечный' : ''}` } : D.vibeById(c.vibe);
+        const shk = !!globalThis.Shkaf?.keep;
+        const fridge = !c.nsfw && C.inCast(c);
         return `<figure class="dm-pol big${c.kept ? ' kept' : ''}" style="--tilt:${tilt(c.id) * 0.5}deg;--mag:${magnet(c.id)}">
-            <div class="dm-pol-ph${c.img ? '' : ' empty'}"${c.img ? ` style="background-image:url('${esc(c.img)}')" data-dm="zoom" data-v="${esc(c.img)}"` : ''}>
+            ${c.nsfw ? '' : `<div class="dm-pol-ph${c.img ? '' : ' empty'}"${c.img ? ` style="background-image:url('${esc(c.img)}')" data-dm="zoom" data-v="${esc(c.img)}"` : ''}>
                 ${busy(k) ? `<span class="dm-drawing">${spin}<small>рисую…</small></span>` : c.img ? '' : btn('drawCard', `${ic('brush')} Нарисовать`, attr({ v: c.id }), 'sm glass')}
-            </div>
+            </div>`}
             <figcaption><span class="dm-vibe">${v.ico} ${esc(v.name)} · ${esc(c.who.map(C.short).join(' + '))}</span><p>${esc(c.t)}</p></figcaption>
             <div class="dm-pol-act">
-                ${c.kept ? `<span class="dm-kept">${ic('check')} на холодильнике</span>` : btn('keep', `${ic('heart')} На холодильник`, attr({ v: c.id }), 'primary')}
-                ${c.img ? btn('drawCard', busy(k) ? spin : ic('brush'), attr({ v: c.id, title: 'Перерисовать' }), 'ico ghost') : ''}
-                ${c.kept ? '' : btn('dropCard', ic('x'), attr({ v: c.id, title: 'Не то' }), 'ico ghost')}
+                ${fridge ? (c.kept ? `<span class="dm-kept">${ic('check')} на холодильнике</span>` : btn('keep', `${ic('heart')} На холодильник`, attr({ v: c.id }), K2 && shk ? '' : 'primary')) : ''}
+                ${shk ? (c.shk ? `<span class="dm-kept">${ic('check')} в Шкафу</span>` : btn('toShkaf', `👔 В Шкаф`, attr({ v: c.id }), K2 || !fridge ? 'primary' : '')) : ''}
+                ${c.img && !c.nsfw ? btn('drawCard', busy(k) ? spin : ic('brush'), attr({ v: c.id, title: 'Перерисовать' }), 'ico ghost') : ''}
+                ${c.kept || c.shk ? '' : btn('dropCard', ic('x'), attr({ v: c.id, title: 'Не то' }), 'ico ghost')}
             </div>
         </figure>`;
     };
+    const cozy = g.mode === 'cozy';
+    const slot = cozy ? 'cozy' : g.mode;
+    const mod = C.modelFor(slot);
+    const K2 = D.kind2ById(g.mode);
+    const eras = g.eras || [];
+    const nowId = C.eraNowId();
     return `<div class="dm-sheet">${sheetHead(`${ic('dice')} Хэд-машина`)}
-        <div class="dm-hint">Умная модель придумывает хэды по карточкам, лору и своду истории: от уютных бытовых до тёплой психологии. Без драмы. Понравился — на холодильник.</div>
+        <div class="dm-hint">${cozy ? 'Умная модель придумывает хэды по карточкам, лору и своду истории: от уютных бытовых до тёплой психологии. Без драмы. Понравился — на холодильник.' : 'Хэды про характер — про кого угодно, даже если его нет в этом чате. Модель — своя у каждого вида. Понравился — «👔 В Шкаф»: на все чаты, с временем (вечный или своя эпоха).'}</div>
         <div class="dm-lbl">Про кого</div>
-        <div class="dm-people">${people.map(n => `<button class="${g.who.some(x => C.same(x, n)) ? 'on' : ''}" data-dm="genWho" data-v="${esc(n)}">${ava(n)}<span>${esc(C.short(n))}</span></button>`).join('')}</div>
-        <div class="dm-lbl">Настроение</div>
+        <div class="dm-people">${people.map(n => `<button class="${g.who.some(x => C.same(x, n)) ? 'on' : ''}" data-dm="genWho" data-v="${esc(n)}">${ava(n)}<span>${esc(C.short(n))}</span></button>`).join('')}<button class="dm-more-people${g.more ? ' on' : ''}" data-dm="genMore" title="Ещё люди"><span class="dm-plus">＋</span><span>ещё</span></button></div>
+        ${g.more ? `<div class="dm-chips wrap dm-others">${g.more.filter(n => !people.some(x => C.same(x, n))).map(n => `<button class="dm-chip sm" data-dm="genAdd" data-v="${esc(n)}">${esc(C.short(n))}</button>`).join('') || '<span class="dm-hint sm">Больше никого в Реестре.</span>'}</div>` : ''}
+        <div class="dm-lbl">Что за хэды</div>
+        <div class="dm-chips wrap"><button class="dm-chip${cozy ? ' on' : ''}" data-dm="genMode" data-v="cozy">🏠 Уют</button>${D.KINDS2.map(k => `<button class="dm-chip${g.mode === k.id ? ' on' : ''}" data-dm="genMode" data-v="${k.id}">${k.ico} ${esc(k.name)}</button>`).join('')}</div>
+        ${cozy ? `<div class="dm-lbl">Настроение</div>
         <div class="dm-chips"><button class="dm-chip${g.vibe === 'dice' ? ' on' : ''}" data-dm="genVibe" data-v="dice">🎲 Кубик</button>${D.VIBES.map(v => `<button class="dm-chip${g.vibe === v.id ? ' on' : ''}" data-dm="genVibe" data-v="${v.id}">${v.ico} ${esc(v.name)}</button>`).join('')}</div>
-        ${g.vibe === 'dice' ? `<div class="dm-hint sm">d20 на каждый хэд: ${esc(D.DICE_HINT)}</div>` : ''}
+        ${g.vibe === 'dice' ? `<div class="dm-hint sm">d20 на каждый хэд: ${esc(D.DICE_HINT)}</div>` : ''}` : `<div class="dm-hint sm">${esc(K2?.ask || '')}</div>
+        <div class="dm-lbl">Когда это правда</div>
+        <div class="dm-chips wrap"><button class="dm-chip${g.when === 'ever' ? ' on' : ''}" data-dm="genWhen" data-v="ever">♾ всегда</button>${eras.length ? eras.map(e => `<button class="dm-chip${(g.when || nowId) === e.id ? ' on' : ''}" data-dm="genWhen" data-v="${esc(e.id)}">${esc(e.label)}${e.id === nowId ? ' · этот чат' : ''}</button>`).join('') : `<button class="dm-chip${g.when !== 'ever' ? ' on' : ''}" data-dm="genWhen" data-v="">сейчас</button>`}</div>`}
+        <div class="dm-lbl">Модель${cozy ? '' : ` для «${esc(K2?.name || '')}»`}</div>
+        <button class="dm-model" data-dm="genModels"><b>${esc(C.modelLabel(mod))}</b><small>${mod.from === 'buduar' ? 'Грок из Будуара · ' : ''}сменить ▾</small></button>
+        ${g.models ? `<div class="dm-chips wrap">${[['deep', 'умная модель Life'], ['chron', 'Летописец Life'], ...C.profiles().map(p => [p.name, p.name])].map(([v, l]) => `<button class="dm-chip sm${mod.by === v ? ' on' : ''}" data-dm="genModel" data-v="${esc(v)}">${esc(l)}</button>`).join('')}</div>
+        <label class="dm-field"><span>Модель внутри профиля (необязательно)</span><input data-dmf="genModelName" value="${esc(C.cfg().models?.[slot]?.name || '')}" placeholder="x-ai/grok-4 · anthropic/claude-opus…"></label>
+        <div class="dm-hint sm">Запоминается для вида «${esc(cozy ? 'Уют' : K2?.name || '')}». Для 18+ без своего выбора — Грок из Будуара; Фабл молча режет откровенное, там лучше Грок или Опус.</div>` : ''}
         <label class="dm-field"><span>О чём (необязательно)</span><input data-dmf="gen:ask" value="${esc(g.ask)}" placeholder="про Альпин / про кухню / про малыша / про зиму"></label>
         <label class="dm-toggle"><input type="checkbox" data-dmf="cfg:autoDraw" ${C.cfg().autoDraw ? 'checked' : ''}><span>${ic('brush')} Рисовать сразу</span></label>
         <div class="dm-actions">${btn('roll', going || g.rolling ? `${spin} ${g.rolling ? 'Кубики катятся…' : 'Придумываю…'}` : `${ic('dice')} ${batch ? 'Ещё хэды' : 'Крутить'}`, '', 'primary wide')}</div>
@@ -625,6 +648,15 @@ function roll() {
     const g = ui.gen;
     if (g.rolling || busy('gen')) return;
     if (!g.who?.length) { C.toast('info', 'Выбери, про кого'); return; }
+    if (g.mode !== 'cozy') {
+        withBusy('gen', async () => {
+            const b = await C.genHc({ who: g.who, ask: g.ask, kind: g.mode, era: g.when && g.when !== 'ever' ? g.when : null, ever: g.when === 'ever' });
+            g.batch = b.id;
+            g.rolls = [];
+            if (C.cfg().autoDraw && !D.kind2ById(g.mode)?.nsfw) setTimeout(() => drawQueue(b.items), 30);
+        });
+        return;
+    }
     const run = (rolls) => withBusy('gen', async () => {
         const vibes = rolls.length ? rolls.map(x => x.v) : [g.vibe];
         const b = await C.genHc({ who: g.who, vibes, ask: g.ask, rolls });
@@ -682,6 +714,19 @@ const HANDLERS = {
     gen: () => openGen(),
     genWho: (el) => { const g = ui.gen; const n = el.dataset.v; g.who = g.who.some(x => C.same(x, n)) ? g.who.filter(x => !C.same(x, n)) : [...g.who, n]; paintModal(); },
     genVibe: (el) => { ui.gen.vibe = el.dataset.v; paintModal(); },
+    // 0.8: вид хэдов, время, люди не из чата, модель по виду, «В Шкаф»
+    genMode: (el) => { ui.gen.mode = el.dataset.v; ui.gen.models = false; paintModal(); },
+    genWhen: (el) => { ui.gen.when = el.dataset.v; paintModal(); },
+    genMore: async () => { const g = ui.gen; if (g.more) { g.more = null; paintModal(); return; } g.more = await C.allPeople(); paintModal(); },
+    genAdd: (el) => { const g = ui.gen; const n = el.dataset.v; if (!g.who.some(x => C.same(x, n))) g.who = [...g.who, n]; paintModal(); },
+    genModels: () => { ui.gen.models = !ui.gen.models; paintModal(); },
+    genModel: (el) => { const slot = ui.gen.mode === 'cozy' ? 'cozy' : ui.gen.mode; const cur = C.cfg().models?.[slot]; C.setModelFor(slot, el.dataset.v, cur?.by === el.dataset.v ? cur.name : ''); paintModal(); C.toast('success', `«${esc(el.dataset.v === 'deep' ? 'умная модель Life' : el.dataset.v === 'chron' ? 'Летописец' : el.dataset.v)}» — для этого вида`); },
+    toShkaf: (el) => {
+        const f = C.cardById(el.dataset.v); if (!f) return;
+        try { C.toShkaf(f.c); } catch (e) { C.toast('error', esc(String(e?.message || e))); return; }
+        C.toast('success', f.c.ever ? '👔 В Шкафу — вечный, на все эпохи' : f.c.nsfw ? '👔 В Шкафу — 18+ ушли в Будуар' : '👔 В Шкафу — время разложит умная модель');
+        paintModal(); render();
+    },
     genBatch: (el) => { ui.gen.batch = el.dataset.v; const b = C.M().gen.find(x => x.id === el.dataset.v); ui.gen.rolls = b?.rolls || []; paintModal(); },
     roll: () => roll(),
     keep: (el) => {
@@ -914,6 +959,7 @@ export function onChange(e) {
     const f = el.dataset?.dmf;
     if (!f) return;
     if (f === 'gen:ask') ui.gen.ask = el.value;
+    else if (f === 'genModelName') { const slot = ui.gen.mode === 'cozy' ? 'cozy' : ui.gen.mode; const m = C.modelFor(slot); C.setModelFor(slot, m.by, el.value.trim()); }
     else if (f === 'shop:ask') ui.shop.ask = el.value;
     else if (f === 'shelf:ask') ui.shelf.ask = el.value;
     else if (f.startsWith('dl:')) Doll.onField(f, el.value);

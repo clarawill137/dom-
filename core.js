@@ -12,7 +12,7 @@ export function setApi(a) { A = a; }
 
 const ctx = () => SillyTavern.getContext();
 export const MODULE = 'dom';
-export const VERSION = '0.7.0';
+export const VERSION = '0.8.0';
 
 // ───────────── мелочи ─────────────
 
@@ -54,6 +54,9 @@ const DEF = {
     chron: true,         // Летописец замечает новое в доме, записки и счастливые моменты
     prompt: 'auto',      // auto — уютные детали модели, когда сцена дома; always; off
     season: 'auto',      // сезонный декор в кукольном домике: auto — сам по дате; off
+    // 0.8: модель хэд-машины — своя у каждого вида: { cozy|char|…|spicy: { by: 'deep'|'chron'|имя профиля, name: модель внутри } }
+    // пусто — как раньше (model выше), а 18+ — профиль Грока из Будуара, если он выбран
+    models: {},
 };
 export function cfg() {
     const ext = ctx().extensionSettings;
@@ -282,17 +285,73 @@ export function _setPlanKeys(v) { planMemo = { at: Date.now(), era: eraTag(), v 
 
 // ───────────── умная модель ─────────────
 
-async function askJson(system, user, tokens, what, check, story = null) {
+async function askJson(system, user, tokens, what, check, story = null, by = null) {
     const msgs = [{ role: 'system', content: system }, { role: 'user', content: user }];
     const o = { what: `Дом: ${what}`, check };
-    if (story && A?.askFillJson && cfg().model === 'deep') return A.askFillJson(msgs, tokens, o, story);
-    if (cfg().model === 'deep' && A?.askDeepJson) return A.askDeepJson(msgs, tokens, o);
+    const model = by?.by || cfg().model;
+    // 0.8: профиль подключения (Грок, Фабл, Опус…) — напрямую, со своей моделью внутри
+    if (model && model !== 'deep' && model !== 'chron') return askProfileJson(model, by?.name || '', msgs, tokens, o);
+    if (story && A?.askFillJson && model === 'deep') return A.askFillJson(msgs, tokens, o, story);
+    if (model === 'deep' && A?.askDeepJson) return A.askDeepJson(msgs, tokens, o);
     if (A?.askJson) return A.askJson(msgs, tokens, o);
     throw new Error('Нужен Life: Дом говорит через его модели (Мир → ⚙)');
 }
 
-/** Что о человеке знает Life: карточка, ядро характера, вкусы. */
-function aboutText(who) {
+// ───────────── 0.8: модель по виду хэда ─────────────
+
+export const profiles = () => { try { return ctx().extensionSettings?.connectionManager?.profiles || []; } catch { return []; } };
+const findProfile = (name) => (name ? profiles().find(x => x.name === name) || profiles().find(x => x.id === name) : null);
+/** Профиль Грока из Будуара (её «Модель 18+»), если выбран. */
+export function grokOf() {
+    try { const b = ctx().extensionSettings?.buduar; if (b?.model18 && findProfile(b.model18)) return { by: b.model18, name: String(b.model18Name || ''), from: 'buduar' }; } catch { /* */ }
+    return null;
+}
+/** Чем пишет вид slot (cozy, char, habit, voice, past, work, love, spicy): своё из ⚙ → для 18+ Грок Будуара → как раньше. */
+export function modelFor(slot) {
+    const own = cfg().models?.[slot];
+    if (own?.by && (own.by === 'deep' || own.by === 'chron' || findProfile(own.by))) return { by: own.by, name: String(own.name || '') };
+    if (slot === 'spicy') { const g = grokOf(); if (g) return g; }
+    return { by: cfg().model || 'deep', name: '' };
+}
+export function setModelFor(slot, by, name = '') {
+    const s = cfg();
+    if (!s.models || typeof s.models !== 'object') s.models = {};
+    if (!by) delete s.models[slot];
+    else s.models[slot] = { by, name: String(name || '') };
+    saveCfg();
+}
+export const modelLabel = (m) => (m.by === 'deep' ? 'умная модель Life' : m.by === 'chron' ? 'Летописец Life' : `${m.by}${m.name ? ` · ${m.name}` : ''}`);
+
+async function askProfileJson(profName, modelName, messages, tokens, o) {
+    const p = findProfile(profName);
+    if (!p) throw new Error(`Профиля «${profName}» нет — выбери модель в хэд-машине`);
+    const c = ctx();
+    if (!c.ConnectionManagerRequestService?.sendRequest) throw new Error('в таверне нет Connection Manager');
+    const once = async (msgs, n) => {
+        const ac = typeof AbortController === 'function' ? new AbortController() : null;
+        let timer = null;
+        try {
+            const r = await Promise.race([
+                c.ConnectionManagerRequestService.sendRequest(p.id, msgs, n, ac ? { signal: ac.signal } : {}, modelName ? { model: modelName } : {}),
+                new Promise((_, rej) => { timer = setTimeout(() => { try { ac?.abort(); } catch { /* */ } rej(new Error(`«${p.name}» не ответил вовремя`)); }, 240000); }),
+            ]);
+            return String(typeof r === 'string' ? r : (r?.content ?? ''));
+        } finally { clearTimeout(timer); }
+    };
+    const parse = (t) => { try { return A?.extractJson ? A.extractJson(t) : JSON.parse(String(t).replace(/```(?:json)?/gi, '').trim()); } catch { return null; } };
+    const ok = (j) => !!j && (!o.check || !!o.check(j));
+    let out = await once(messages, tokens);
+    let j = parse(out);
+    if (ok(j)) return j;
+    const last = messages[messages.length - 1];
+    out = await once([...messages.slice(0, -1), { ...last, content: `${last.content}\n\n[Прошлый ответ ${out.trim() ? 'не разобрался как JSON' : 'пустой'}. Ответь заново: строго один JSON по схеме, без пояснений и markdown.]` }], Math.min(Math.round(tokens * 1.6), 16000));
+    j = parse(out);
+    if (ok(j)) return j;
+    throw new Error(`${o.what}: «${p.name}» ${out.trim() ? 'ответил не JSON' : 'ответил пусто (фильтр?)'}`);
+}
+
+/** Что о человеке знает Life: карточка, ядро характера, вкусы (0.8: тех, кого нет в чате, — ещё и лорбуки). */
+async function aboutText(who) {
     const out = [];
     for (const n of who.slice(0, 4)) {
         const bits = [];
@@ -304,6 +363,8 @@ function aboutText(who) {
             const no = ts.filter(x => x.k === 'dislike').map(x => x.t).slice(0, 6);
             if (like.length || no.length) bits.push(`Любит: ${like.join(', ') || '—'}. Не любит: ${no.join(', ') || '—'}.`);
         } catch { /* */ }
+        // 0.8: человек не из этого чата (Наташа из чата 2024-го) — карточки рядом нет, берём его лорбуки сквозь эпохи
+        if (!cast().some(x => same(x, n))) { try { const t = await A?.lore?.about?.(n, { all: true, max: 2600 }); if (str(t)) bits.push(cut(plain(t), 2600)); } catch { /* */ } }
         if (bits.length) out.push(`### ${n}\n${bits.join('\n')}`);
     }
     return out.join('\n\n');
@@ -327,10 +388,50 @@ export const SYS = `Ты — фанатка-соавтор ролевой ист
 — К каждому — pic: один кадр для картинки по-английски (кто, что делает, где, свет, настроение; без текста на картинке).
 Ответ — только JSON: {"items":[{"who":["имя"],"vibe":"cute|home|fun|pair|soul|odd|gold","t":"хэд по-русски","pic":"one-frame scene in English"}]}`;
 
-/** Хэд-машина: настроения — по одному на хэд (кубик или выбранное), who — про кого. */
-export async function genHc({ who = [], vibes = [], ask = '', rolls = [] } = {}) {
+export const SYS_CHAR = `Ты — фанатка-соавтор ролевой истории God Complex (AU по MCU, по-русски) и придумываешь хэдканоны — «в моей голове это так»: маленькие правды о героях, которых нет в каноне, но в которые веришь сразу. Сейчас — про характер: глубоко, точно, узнаваемо.
+Правила:
+— Каждый хэд — 1–3 предложения, конкретно: поступок, привычка, деталь, фраза, сценка. Не «она недоверчивая», а что именно она делает и почему это видно.
+— Верны канону MCU, лору автора (карточки, лорбуки, свод истории) и времени (ниже). Не противоречь канону автора и не меняй прошлое.
+— Можно глубину и тени характера, но без смакования травм и без новых трагедий, которых нет в лоре.
+— Новое: не повторяй записанные хэды и не пересказывай известное из лора.
+— Заделы автора (список ниже) не трогать даже намёком.
+— {{user}} — это персона автора (Хеди); пиши «{{user}}», если хэд про неё.
+— К каждому — pic: один кадр для картинки по-английски (кто, что делает, где, свет, настроение; без текста на картинке).
+Ответ — только JSON: {"items":[{"who":["имя"],"t":"хэд по-русски","time":"always|era","pic":"one-frame scene in English"}]}
+time: always — правда во все годы (черта, вкус, манера); era — правда именно для этого времени.`;
+
+export const SYS_18 = `Ты — соавтор взрослой (18+) литературной ролевой God Complex (AU по MCU, по-русски). Придумай откровенные хэдканоны о близости героев: что их заводит, какие они в постели, что после, как говорят в постели. Все — взрослые, всё — по согласию.
+Правила:
+— Каждый хэд — 1–3 предложения, конкретно и по характеру: этот человек, его прошлое и тело (не шаблон из порно).
+— Верны канону автора и времени (ниже); границы и триггеры героев (если есть в лоре) уважай.
+— Новое: не повторяй записанное.
+— kind: kink (что заводит) | limit (чего нельзя) | after (что после) | words (как говорит) | other; kname — 2–5 слов.
+Ответ — только JSON: {"items":[{"who":["имя"],"t":"хэд по-русски","kind":"kink","kname":"","time":"always|era"}]}`;
+
+/** 0.8: все, о ком можно крутить хэды: люди чата, люди Реестра ядра, люди из Шкафа. */
+export async function allPeople() {
+    const out = [...cast()];
+    const add = (n) => { n = canon(n); if (n && !out.some(x => same(x, n))) out.push(n); };
+    try {
+        const reg = await window.SacredTimeline?.registry?.();
+        for (const e of Object.values(reg?.entries || {})) { const g = e?.gc; if (g?.type === 'identity' && g.name && !g.minor) add(g.name); }
+    } catch { /* */ }
+    return out;
+}
+/** 0.8: эпохи ядра для «когда» (или пусто). */
+export async function erasList() {
+    try { if (globalThis.Shkaf?.eras) { const l = await globalThis.Shkaf.eras(); if (l?.length) return l; } } catch { /* */ }
+    try { const ch = await window.SacredTimeline?.chronograph?.(); return (ch?.eras || []).map(e => ({ id: String(e.id), label: e.label || String(e.id), from: e.from || '', to: e.to || '' })); } catch { return []; }
+}
+export const eraNowId = () => { try { return String(window.SacredTimeline?.context?.()?.era?.id || ''); } catch { return ''; } };
+
+/** Хэд-машина: настроения — по одному на хэд (кубик или выбранное), who — про кого. 0.8: kind — вид про характер
+ *  (char, habit, voice, past, work, love, spicy), когда — era (id эпохи) или ever (вечные). */
+export async function genHc({ who = [], vibes = [], ask = '', rolls = [], kind = '', era = null, ever = false } = {}) {
     who = arr(who).map(canon).filter(Boolean);
     if (!who.length) who = defaultWho();
+    const K = D.kind2ById(kind);
+    if (K) return genKindHc({ who, K, ask, era, ever });
     const n = D.BATCH;
     const vb = Array.from({ length: n }, (_, k) => (D.VIBES.some(v => v.id === vibes[k]) ? vibes[k] : vibes[0] && D.VIBES.some(v => v.id === vibes[0]) ? vibes[0] : 'cute'));
     const have = hcList().map(h => h.t);
@@ -346,9 +447,9 @@ export async function genHc({ who = [], vibes = [], ask = '', rolls = [] } = {})
         have.length ? `Уже записаны (не повторяй и не перефразируй): ${have.slice(-40).map(t => cut(t, 120)).join(' | ')}` : '',
         offered.length ? `Уже предлагала недавно (тоже не повторяй): ${offered.slice(0, 16).map(t => cut(t, 90)).join(' | ')}` : '',
         [...plans, ...pk.titles].length ? `Заделы автора — НЕ трогать даже намёком: ${[...plans, ...pk.titles].join('; ')}` : '',
-        `## О них\n${aboutText(who) || 'карточек не нашлось — опирайся на свод истории и канон'}`,
+        `## О них\n${(await aboutText(who)) || 'карточек не нашлось — опирайся на свод истории и канон'}`,
     ].filter(Boolean).join('\n');
-    const j = await askJson(SYS, usr, 2600, 'хэды', (x) => Array.isArray(x?.items) && x.items.length, { who, pairs: true, world: false });
+    const j = await askJson(SYS, usr, 2600, 'хэды', (x) => Array.isArray(x?.items) && x.items.length, { who, pairs: true, world: false }, modelFor('cozy'));
     const pool = [...have, ...offered];
     const items = [];
     arr(j.items).forEach((x, k) => {
@@ -359,13 +460,89 @@ export async function genHc({ who = [], vibes = [], ask = '', rolls = [] } = {})
         items.push({ id: uid(), who: w.length ? w : who.slice(0, 2), vibe: D.VIBES.some(v => v.id === x?.vibe) ? x.vibe : vb[k] || 'cute', t, pic: cut(str(x?.pic), 700), img: '', kept: '' });
     });
     if (!items.length) throw new Error('Модель повторилась или задела заделы — крутани ещё раз');
-    const batch = { id: uid(), at: storyDay() || '', ts: Date.now(), who, rolls: arr(rolls).slice(0, n), vibes: vb, ask: cut(str(ask), 200), items: items.slice(0, n + 1) };
+    const batch = { id: uid(), at: storyDay() || '', ts: Date.now(), who, rolls: arr(rolls).slice(0, n), vibes: vb, ask: cut(str(ask), 200), items: items.slice(0, n + 1), by: modelLabel(modelFor('cozy')) };
     const m = M();
     m.gen.unshift(batch);
     m.gen = m.gen.slice(0, 6);
     touch();
     return batch;
 }
+/** Время для хэдов: «вечные» или эпоха (по умолчанию — эпоха чата). */
+async function whenLine(era, ever, who) {
+    if (ever) return 'Время: вечные черты — правда во все годы жизни этих людей (не привязывай к событиям, датам, рукам, Камням, бракам).';
+    const list = await erasList();
+    const id = era || eraNowId();
+    const e = list.find(x => x.id === id);
+    if (!e) return eraLine();
+    let slices = '';
+    try {
+        const reg = await window.SacredTimeline?.registry?.();
+        const ids = Object.values(reg?.entries || {}).map(x => x?.gc).filter(g => g?.type === 'identity');
+        const at = String(e.from || '').slice(0, 7);
+        const lines = [];
+        for (const n of who) {
+            const g = ids.find(x => [x.name, ...(x.aliases || [])].some(a => norm(a) === norm(n) || norm(a).split(' ')[0] === norm(n).split(' ')[0]));
+            const sl = (g?.slices || []).filter(x => (!x.from || String(x.from).slice(0, 7) <= String(e.to || '9999').slice(0, 7)) && (!x.to || String(x.to).slice(0, 7) >= at));
+            if (sl.length) lines.push(`${short(n)}: ${sl.map(x => x.label).join('; ')}`);
+        }
+        if (lines.length) slices = `\nКто они в это время: ${lines.join(' | ')}`;
+    } catch { /* */ }
+    return `Время: эпоха «${e.label}» (${e.from || '?'} – ${e.to || 'сейчас'}). Хэды должны быть правдой именно для этого времени — их жизнь, отношения, обстоятельства тех лет.${slices}`;
+}
+
+/** 0.8: хэды про характер — по виду, своей моделью; без кубика настроений. */
+async function genKindHc({ who, K, ask, era, ever }) {
+    const n = D.BATCH;
+    const have = [...hcList().map(h => h.t)];
+    try { for (const it of globalThis.Shkaf?.items?.(who) || []) have.push(it.t); } catch { /* */ }
+    const offered = M().gen.slice(0, 3).flatMap(b => b.items.map(c => c.t));
+    const plans = hiddenPlans();
+    const pk = await planKeys();
+    const usr = [
+        await whenLine(era, ever, who),
+        `Про кого: ${who.join(', ')}${who.length > 1 ? ' — про каждого отдельно и про них вместе' : ''}.`,
+        `Нужно ${n} хэда, вид — ${K.name}: ${K.ask}.`,
+        str(ask) ? `О чём (просьба автора): ${cut(str(ask), 240)}.` : '',
+        have.length ? `Уже записаны (не повторяй и не перефразируй): ${have.slice(-50).map(t => cut(t, 110)).join(' | ')}` : '',
+        offered.length ? `Уже предлагала недавно (тоже не повторяй): ${offered.slice(0, 16).map(t => cut(t, 90)).join(' | ')}` : '',
+        [...plans, ...pk.titles].length ? `Заделы автора — НЕ трогать даже намёком: ${[...plans, ...pk.titles].join('; ')}` : '',
+        `## О них\n${(await aboutText(who)) || 'карточек не нашлось — опирайся на канон MCU и свод истории'}`,
+    ].filter(Boolean).join('\n');
+    const by = modelFor(K.id);
+    const j = await askJson(K.nsfw ? SYS_18 : SYS_CHAR, usr, K.nsfw ? 2200 : 2600, `хэды: ${K.name}`, (x) => Array.isArray(x?.items) && x.items.length, K.nsfw || by.by !== 'deep' ? null : { who, pairs: true, world: false }, by);
+    const pool = [...have, ...offered];
+    const items = [];
+    for (const x of arr(j.items)) {
+        const t = cut(str(x?.t), 600);
+        if (!t || isDup(t, [...pool, ...items.map(c => c.t)])) continue;
+        if (pk.re && (pk.re.test(t) || pk.re.test(str(x?.pic)))) continue;
+        const w = arr(x?.who).map(y => canon(str(y))).filter(y => y && who.some(p => same(p, y)));
+        items.push({ id: uid(), who: w.length ? w : who.slice(0, 2), vibe: '', kind: K.id, sec: K.sec, nsfw: !!K.nsfw, bk: str(x?.kind), kname: cut(str(x?.kname), 40), ever: ever || str(x?.time) === 'always', era: ever ? '' : (era || eraNowId()), t, pic: K.nsfw ? '' : cut(str(x?.pic), 700), img: '', kept: '', shk: '' });
+    }
+    if (!items.length) throw new Error('Модель повторилась или задела заделы — крутани ещё раз');
+    const batch = { id: uid(), at: storyDay() || '', ts: Date.now(), who, rolls: [], vibes: [], kind: K.id, era: ever ? '' : (era || eraNowId()), ever, ask: cut(str(ask), 240), items: items.slice(0, n + 1), by: modelLabel(by) };
+    const m = M();
+    m.gen.unshift(batch);
+    m.gen = m.gen.slice(0, 8);
+    touch();
+    return batch;
+}
+
+/** 0.8: хэд в Шкаф хэдов (на все чаты, с временем: вечный, эпоха или пусть решит умная модель). */
+export function toShkaf(card) {
+    const S = globalThis.Shkaf;
+    if (!S?.keep) throw new Error('Шкаф хэдов не стоит — хэд можно повесить только на холодильник');
+    const K = D.kind2ById(card.kind);
+    const time = card.ever ? { mode: 'always', why: 'хэд-машина: вечный' } : null;
+    const it = S.keep({ who: card.who, t: card.t, sec: card.sec || K?.sec || (card.vibe === 'pair' ? 'you' : card.vibe === 'home' ? 'life' : card.vibe === 'soul' ? 'char' : 'small'), nsfw: !!card.nsfw, kind: card.bk || (card.nsfw ? 'kink' : ''), kname: card.kname || '', img: card.img || '', time, eras: card.ever ? [] : card.era ? [card.era] : [], src: 'dom' });
+    if (!it) throw new Error('Шкаф не взял хэд');
+    card.shk = it.id;
+    touch();
+    return it;
+}
+/** Все ли, о ком хэд, есть в этом чате (иначе холодильник не к месту — только Шкаф). */
+export const inCast = (card) => arr(card.who).every(n => cast().some(x => same(x, n)));
+
 export const lastBatch = () => M().gen[0] || null;
 export function cardById(id) { for (const b of M().gen) { const c = b.items.find(x => x.id === id); if (c) return { b, c }; } return null; }
 export function dropCard(id) { for (const b of M().gen) b.items = b.items.filter(x => x.id !== id); M().gen = M().gen.filter(b => b.items.length); touch(); }
