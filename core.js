@@ -12,7 +12,7 @@ export function setApi(a) { A = a; }
 
 const ctx = () => SillyTavern.getContext();
 export const MODULE = 'dom';
-export const VERSION = '0.8.0';
+export const VERSION = '0.8.1';
 
 // ───────────── мелочи ─────────────
 
@@ -28,7 +28,7 @@ export const d20 = () => 1 + Math.floor(Math.random() * 20);
 export const dmy = (iso, short = false) => { const m = String(iso || '').match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? `${m[3]}.${m[2]}.${short ? m[1].slice(2) : m[1]}` : String(iso || ''); };
 const clone = (o) => JSON.parse(JSON.stringify(o ?? null));
 const pad = (n) => String(n).padStart(2, '0');
-export function plain(t) { return String(t || '').replace(/<[^>]+>/g, ' ').replace(/[*_~`#|]/g, '').replace(/\s+/g, ' ').trim(); }
+export function plain(t) { return String(t || '').replace(/<(horae\w*|details|think|thinking|style|script|compass|matrix|preg)\b[^>]*>[\s\S]*?<\/\1>|<!--[\s\S]*?-->/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/[*_~`#|]/g, '').replace(/\s+/g, ' ').trim(); }
 
 /** Пока Дом открыт, тосты таверны прячутся под ним — показываю свои внутри окна. */
 export function toast(kind, msg, title = '✦ Дом', opts = {}) {
@@ -285,7 +285,16 @@ export function _setPlanKeys(v) { planMemo = { at: Date.now(), era: eraTag(), v 
 
 // ───────────── умная модель ─────────────
 
-async function askJson(system, user, tokens, what, check, story = null, by = null) {
+const chatNow = () => { try { const c = ctx(); return String(c.getCurrentChatId?.() || c.chatId || ''); } catch { return ''; } };
+/** Пока модель думала, открыли другой чат — чужой ответ сюда не пишем (раньше вещи одной истории ложились в другую). */
+async function stay(p) {
+    const was = chatNow();
+    const r = await p;
+    if (chatNow() !== was) throw new Error('Пока модель думала, открылся другой чат — сюда не записала. Вернись и нажми ещё раз');
+    return r;
+}
+const askJson = (...a) => stay(askJsonRaw(...a));
+async function askJsonRaw(system, user, tokens, what, check, story = null, by = null) {
     const msgs = [{ role: 'system', content: system }, { role: 'user', content: user }];
     const o = { what: `Дом: ${what}`, check };
     const model = by?.by || cfg().model;
@@ -739,9 +748,11 @@ export async function genKind(kind, { n = 3, ask = '', roll = 0, from = '', to =
     touch();
     return out;
 }
+/** Длинное — начало и длинный конец (последний пост — почти целиком): «первые 700 знаков» нынешнего поста — шапка и абзац. */
+const mid = (t, n) => { t = String(t || ''); if (t.length <= n) return t; const h = Math.floor(n * 0.35); return `${t.slice(0, h).trimEnd()} […] ${t.slice(-(n - h)).trimStart()}`; };
 function lastPosts(k) {
     const c = chat(); const out = [];
-    for (let i = c.length - 1; i >= 0 && out.length < k; i--) { const m = c[i]; if (!m || m.extra?.type === 'comment' || m.is_system) continue; out.unshift(`${m.name}: ${cut(plain(m.mes), 700)}`); }
+    for (let i = c.length - 1; i >= 0 && out.length < k; i--) { const m = c[i]; if (!m || m.extra?.type === 'comment' || m.is_system) continue; out.unshift(`${m.name}: ${mid(plain(m.mes), out.length ? 3000 : 12000)}`); }
     return out.join('\n\n');
 }
 
