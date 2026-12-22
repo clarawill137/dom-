@@ -12,7 +12,7 @@ export function setApi(a) { A = a; }
 
 const ctx = () => SillyTavern.getContext();
 export const MODULE = 'dom';
-export const VERSION = '0.8.1';
+export const VERSION = '0.8.2';
 
 // ───────────── мелочи ─────────────
 
@@ -658,13 +658,68 @@ export const ref = (path, max = 1024) => refData(path, max);
 // ───────────── посты: что пришло из истории, живёт, пока пост в чате ─────────────
 
 function hash(s) { let h = 5381; for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0; return (h >>> 0).toString(36); }
-export const keyOf = (m) => `${m?.swipe_id ?? 0}:${hash(String(m?.mes || ''))}`;
+// Картинка — не история. SLAY, когда дорисует, меняет её тег (путь, loading/decoding, ролик вместо картинки, метка промта), и
+// ключ, посчитанный по всему тексту, «терял» пост: записанное пропадало, хотя история та же. Ключ — по тексту без картинок;
+// записи, сделанные раньше, узнаём по прежнему виду тега и перекладываем под новый ключ.
+const MEDIA_RE = /<(?:img|video)\b(?:[^>"']|"[^"]*"|'[^']*')*>(?:\s*<\/video>)?/gi;
+const VOL_RE = / (?:loading|decoding|preload|poster|data-iig-error)="[^"]*"| (?:controls|autoplay|loop|muted|playsinline)(?=[ >])/gi;
+export const bareText = (s) => { const t = String(s || ''); return /<(?:img|video)\b/i.test(t) ? t.replace(MEDIA_RE, x => (x.length > 12000 ? x : '<media>')) : t; };
+/** Ключи, под которыми этот же текст записывали до сих пор: как есть и с ещё не нарисованной картинкой. */
+export function oldTexts(mes) {
+    const t = String(mes || '');
+    if (!/<(?:img|video)\b/i.test(t)) return [];
+    const gen = t.replace(MEDIA_RE, x => x.replace(VOL_RE, '').replace(/\bsrc="[^"]*"/i, 'src="[IMG:GEN]"'));
+    return [...new Set([t, gen, gen.replace(/,"pm":"[^"]*"/g, '')])];
+}
+const keyMemo = new WeakMap();   // хеш длинного поста дорог, а спрашивают его у всего чата
+export function keyOf(m) {
+    if (!m || typeof m !== 'object') return `0:${hash('')}`;
+    const mes = String(m.mes || ''), sw = m.swipe_id ?? 0;
+    const c = keyMemo.get(m);
+    if (c && c.mes === mes && c.sw === sw) return c.key;
+    const key = `${sw}:${hash(bareText(mes))}`;
+    keyMemo.set(m, { mes, sw, key, old: null });
+    return key;
+}
+/** Прежние ключи поста (до 0.8.2 считались вместе с картинками). */
+function oldKeys(m) {
+    const key = keyOf(m), c = m && keyMemo.get(m);
+    if (!c) return [];
+    c.old ||= oldTexts(c.mes).map(t => `${c.sw}:${hash(t)}`).filter(k => k !== key);
+    return c.old;
+}
 const chat = () => ctx().chat || [];
+/** Всё, что хранит ключ поста: вещи, предложения, посылки, дела, магниты… */
+const withPost = () => Object.values(M()).filter(Array.isArray).flat().filter(x => x && typeof x === 'object' && typeof x.post === 'string' && x.post);
+/** Записи под прежним ключом — под нынешний. */
+function moveOld(c, set) {
+    const lost = withPost().filter(x => !set.has(x.post));
+    if (!lost.length) return;
+    const map = new Map();
+    for (const m of c) for (const k of oldKeys(m)) map.set(k, keyOf(m));
+    let n = 0;
+    for (const x of lost) { const k = map.get(x.post); if (k) { x.post = k; n++; } }
+    if (n) save();
+}
+/** Life поправил текст поста, а пост тот же (дописан хвост, починена плашка, Реплики подменили фразу): записи остаются за ним. */
+export function rekey(i, oldMes) {
+    const m = chat()[i];
+    if (!m) return false;
+    const sw = m.swipe_id ?? 0, key = keyOf(m), was = [bareText(oldMes), String(oldMes ?? '')].map(t => `${sw}:${hash(t)}`).filter(k => k !== key);
+    let n = 0;
+    for (const x of withPost()) if (was.includes(x.post)) { x.post = key; n++; }
+    if (n) { bump(); save(); }
+    return n > 0;
+}
 let liveMemo = { sig: '', set: new Set() };
 export function liveKeys() {
     const c = chat();
     const sig = `${c.length}|${c.at(-1)?.mes?.length || 0}|${c.at(-1)?.swipe_id ?? 0}`;
-    if (liveMemo.sig !== sig) liveMemo = { sig, set: new Set(c.map(keyOf)) };
+    if (liveMemo.sig !== sig) {
+        const set = new Set(c.map(keyOf));
+        try { moveOld(c, set); } catch (e) { console.warn('[Дом] записи постов', e); }
+        liveMemo = { sig, set };
+    }
     return liveMemo.set;
 }
 export const bump = () => { liveMemo.sig = ''; };
@@ -980,7 +1035,17 @@ export function shot(key, text) {
 }
 /** После ответа модели — разовые сцены отыграны. */
 export function spendShots(i) { const m = M(); const n = m.shots.length; m.shots = m.shots.filter(x => x.at >= i); if (m.shots.length !== n) touch(); }
-export const atHome = () => cfg().prompt === 'always' || homeRe().test(clock().loc);
+// «Манхэттен», «Вайоминг», «лавка» есть и в домашних приметах, и в адресе бара за углом: такое слово — ещё не дома, если место чужое
+const STRONG_HOME = /квартир|(?<![а-яё])дом(?:а|е|у|ом)?(?![а-яё])|кухн|спальн|гостин(?!иц)|ванн|детск|прихож|трейлер|сарай|палатк|лагер|кают|камбуз|мостик|трюм|корабл|скитал/i;
+const ELSEWHERE = /улиц|переул|(?<![а-яё])бар(?:е|а|у)?(?![а-яё])|кафе|кофейн|кондитерск|ресторан|магазин|почт|заправк|площад|(?<![а-яё])парк(?!ов|ет)|каток|театр|музе|офис|вокзал|аэропорт|в машине|такси|метро|церк|стройк|набережн|(?<![а-яё])мост(?:у|а)?(?![а-яё])/i;
+const NOT_OURS = /гостиниц|отел|мотел|хостел|больниц|клиник|госпитал|тюрьм/i;
+/** Сцена у них дома? По месту из Horae. */
+export function isHomeLoc(loc) {
+    const t = String(loc || '');
+    if (!homeRe().test(t) || NOT_OURS.test(t)) return false;
+    return STRONG_HOME.test(t.split(/\s*[·・›>]\s*/).filter(Boolean).slice(-2).join(' · ')) || !ELSEWHERE.test(t);
+}
+export const atHome = () => cfg().prompt === 'always' || isHomeLoc(clock().loc);
 export function promptNote(type) {
     if (!cfg().on || cfg().prompt === 'off' || !hasChat() || type === 'quiet' || type === 'impersonate') return '';
     const out = [];

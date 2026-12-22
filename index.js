@@ -19,6 +19,7 @@ function register() {
         init(a) { api = a; C.setApi(a); },
         prompt: (type) => C.promptNote(type),
         chron: (i) => C.chronHook(i),
+        rekey: (i, old) => C.rekey(i, old),   // Life 1.11: текст поста поправили, пост тот же
         afterPost: (i, j, m) => { const t = C.afterPost(i, j, m); if (t.length) C.toast('info', t.slice(0, 3).map(C.esc).join(' · ')); U.renderSoon(); },
     });
     return true;
