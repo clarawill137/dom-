@@ -12,7 +12,7 @@ export function setApi(a) { A = a; }
 
 const ctx = () => SillyTavern.getContext();
 export const MODULE = 'dom';
-export const VERSION = '0.8.2';
+export const VERSION = '0.8.3';
 
 // ───────────── мелочи ─────────────
 

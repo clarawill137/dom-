@@ -21,7 +21,7 @@ const api = {
     refData: async (p) => `data:ref:${p}`, avatarUrl: () => '',
     drawPicture: async (prompt, o) => { drawn.push({ prompt, o }); return `user/images/${o.prefix}_${drawn.length}.png`; },
     style: () => 'карандаш',
-    cal: { between: (a) => (a === '2025-03-10' ? [{ t: 'день рождения Баки', d: a, kind: 'birthday', who: ['Баки'] }] : []) },
+    cal: { between: (a) => (a === '2025-03-10' ? [{ t: 'день рождения Баки', d: a, kind: 'birthday', who: ['Баки'] }] : a === '2024-12-31' ? [{ title: 'Первый настоящий день рождения', d: a, kind: 'birthday', who: ['Хеди'] }] : []) },
     season: { holidays: (y) => [['valentine', 'День святого Валентина', new Date(y, 1, 14)], ['july4', 'День независимости', new Date(y, 6, 4)], ['halloween', 'Хэллоуин', new Date(y, 9, 31)], ['thanks', 'День благодарения', new Date(y, 10, y === 2024 ? 28 : 27)], ['xmas', 'Рождество', new Date(y, 11, 25)]] },
 };
 const C = await import('../core.js');
@@ -100,6 +100,24 @@ assert.ok(['xtree', 'gifts', 'garland'].every(t => liv.furn.some(p => p.t === t 
 assert.ok(Dl.roomState('kitchen').furn.some(p => p.t === 'wreath' && p.sz), 'на кухне венок');
 liv.furn = liv.furn.filter(p => p.t !== 'xtree');
 assert.ok(!Dl.roomState('living').furn.some(p => p.t === 'xtree'), 'выкинутая ёлка не вернулась');
+// 0.8.3: день рождения 31 декабря — и ёлка, и шарики; ёлка — та же, назавтра уходят только шарики
+{
+    const d0 = date, tree = Dl.roomState('kitchen').furn.find(p => p.t === 'wreath');
+    tree.x = (tree.x || 0) + 1;   // передвинула руками
+    date = '31.12.2024';
+    const s31 = Dl.roomState('living');
+    assert.ok(s31.furn.some(p => p.t === 'balloons' && p.bz) && s31.furn.some(p => p.t === 'garland' && p.sz === 'xmas:2024'), 'шарики рядом с гирляндой');
+    assert.equal(s31.furn.filter(p => p.t === 'gifts').length, 1, 'подарки одни — под ёлкой');
+    assert.ok(!s31.furn.some(p => p.t === 'xtree'), 'выкинутая ёлка и в день рождения не вернулась');
+    assert.equal(Dl.roomState('kitchen').furn.find(p => p.t === 'wreath'), tree, 'венок остался, где поставили');
+    assert.match(Se.decorLine(), /ёлка в огоньках.*сегодня день рождения: шарики, подарки, торт — Первый настоящий/);
+    assert.equal(Se.seasonNow().name, 'Рождество и Новый год · День рождения');
+    assert.match(Se.nowKey(), /^xmas\|/, 'картинки комнат — новогодние, перерисовывать не надо');
+    date = '01.01.2025';
+    const s1 = Dl.roomState('living');
+    assert.ok(!s1.furn.some(p => p.t === 'balloons') && s1.furn.some(p => p.t === 'garland'), '1 января: шарики сняли, гирлянда висит');
+    date = d0; Dl.roomState('living');
+}
 C.cfg().season = 'off'; delete liv.sz;
 assert.ok(!Dl.roomState('living').furn.some(p => p.sz), 'декор выключен — пусто');
 C.cfg().season = 'auto';

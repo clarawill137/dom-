@@ -57,15 +57,26 @@ function bdayToday(day) {
     return null;
 }
 
-/** Сезон дома на дату: { id, key, name, ico, decor, pic, line } или null. */
+/**
+ * Сезон дома на дату: { id, key, name, ico, decor, pic, line } или null. День рождения в праздник (31 декабря) — слоем
+ * поверх него (0.8.3, поле bday): шарики добавляются, а ёлка стоит, как стояла.
+ */
 export function seasonNow(day = C.storyDay()) {
+    const sn = plainSeason(day), at = String(day || '').slice(0, 10);
+    const bd = /^\d{4}-\d{2}-\d{2}$/.test(at) ? bdayToday(at) : null;
+    if (!bd) return sn;
+    const title = bd.title || bd.t || '', who = Array.isArray(bd.who) ? bd.who.join(', ') : String(bd.who || '');
+    const b = { id: 'bday', key: `bday:${at}`, ...SEASONS.bday, who, line: `${SEASONS.bday.line}${title ? ` — ${title}` : ''}` };
+    if (!isFest(sn)) return b;
+    const both = (t) => `${t}; сегодня ${b.line}`;
+    return { ...sn, name: `${sn.name} · ${b.name}`, ico: `${sn.ico}${b.ico}`, who, line: both(sn.line), ...(sn.line40 ? { line40: both(sn.line40) } : {}), bday: b };
+}
+function plainSeason(day) {
     const d0 = /^\d{4}-\d{2}-\d{2}/.test(String(day || '')) ? new Date(`${day.slice(0, 10)}T12:00:00`) : null;
     if (!d0 || isNaN(d0)) return null;
     const y = d0.getFullYear();
     const md = day.slice(5, 10);
     const mk = (id, key, extra = {}) => ({ id, key: `${id}:${key}`, ...SEASONS[id], ...extra });
-    const bd = bdayToday(day.slice(0, 10));
-    if (bd) return mk('bday', day.slice(0, 10), { who: Array.isArray(bd.who) ? bd.who.join(', ') : String(bd.who || ''), line: `${SEASONS.bday.line}${bd.t ? ` — ${bd.t}` : ''}` });
     if (md >= '12-01' || md <= '01-07') return mk('xmas', md >= '12-01' ? y : y - 1);
     const H = holidayDates(y);
     const near = (id, before, after) => { const h = H[id]; if (!h) return false; const a = ymd(addDays(h, -before)), b = ymd(addDays(h, after)); const t = day.slice(0, 10); return t >= a && t <= b; };
@@ -96,19 +107,27 @@ export function piecesFor(roomId, sn) {
 /** Украсить комнату кукольного домика под сезон (зовёт doll.roomState). add — его addPiece. */
 export function applyDecor(roomId, s, add) {
     const sn = decorOn() ? seasonNow() : null;
+    const season = dress(roomId, s, add, sn, 'sz', p => p.sz && !p.bz);
+    const bday = dress(roomId, s, add, sn?.bday || null, 'bz', p => !!p.bz);   // назавтра уйдут только шарики
+    if (season || bday) C.touch();
+    return season || bday;
+}
+/** Один слой декора: mark — где у комнаты записано, что уже повешено; mine — его вещи. */
+function dress(roomId, s, add, sn, mark, mine) {
     const key = sn?.key || '';
-    if ((s.sz || '') === key && (key || !(s.furn || []).some(p => p.sz))) return false;
-    s.furn = (s.furn || []).filter(p => !p.sz);
-    s.sz = key;
+    if ((s[mark] || '') === key && (key || !(s.furn || []).some(mine))) return false;
+    s.furn = (s.furn || []).filter(p => !mine(p));
+    s[mark] = key;
     for (const spec of piecesFor(roomId, sn)) {
         const [t, v] = spec.split(':');
+        if (mark === 'bz' && s.furn.some(p => p.t === t && p.sz)) continue;   // подарки под ёлкой уже лежат
         const p = add(s, t);
         if (!p) continue;
         p.sz = key;
+        if (mark === 'bz') p.bz = 1;
         const tint = (v && (TINT_BY[t]?.[v] || TINT[v])) || null;
         if (tint) Object.assign(p, tint);
     }
-    C.touch();
     return true;
 }
 /** Что сейчас украшено (для модели и карточки на главной). */
